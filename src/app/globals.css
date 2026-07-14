@@ -1,26 +1,106 @@
+@import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap');
+
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@theme {
+  /* Typography */
+  --font-sans: 'Kanit', var(--font-kanit), sans-serif;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  /* ── Brand / Primary ── */
+  --color-brand: #26A69A;
+  --color-brand-hover: #1e8278;
+  --color-brand-light: #4DB6AC;
+  --color-brand-muted: #B2DFDB;
+  --color-brand-surface: #E0F2F1;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* ── Accent Palette ── */
+  --color-accent-blue: #0288D1;
+  --color-accent-blue-hover: #0277BD;
+  --color-accent-blue-light: #4FC3F7;
+  --color-accent-purple: #4A2C6D;
+  --color-accent-indigo: #673AB7;
+  --color-accent-indigo-light: #B39DDB;
+  --color-accent-violet: #AB47BC;
+  --color-accent-violet-light: #E1BEE7;
+
+  /* ── Status/Semantic ── */
+  --color-status-success: #2E7D32;
+  --color-status-success-light: #E8F5E9;
+  --color-status-warning: #F57C00;
+  --color-status-warning-light: #FFF8E1;
+  --color-status-error: #D32F2F;
+  --color-status-error-light: #FFEBEE;
+  --color-status-amber: #FFCA28;
+  --color-status-orange: #FF8A65;
+  --color-status-orange-light: #FFCC80;
+  --color-status-lime: #AED581;
+  --color-status-lime-dark: #558B2F;
+  --color-status-red: #EF5350;
+
+  /* ── Sidebar / Navigation ── */
+  --color-sidebar-bg: #0B0F19;
+  --color-sidebar-header: #070A12;
+  --color-sidebar-hover: #1E293B;
+
+  /* ── Dashboard Header ── */
+  --color-header-from: #0F172A;
+  --color-header-to: #1E293B;
+
+  /* ── Surface / Cards ── */
+  --color-surface-bg: #F8FAFC;
+  --color-surface-card: #FFFFFF;
+  --color-surface-muted: #F1F5F9;
+
+  /* ── Table ── */
+  --color-table-header: #F9FAFB;
+  --color-table-header-alt: #F8FAFC;
+
+  /* ── Border Radius ── */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+  --radius-full: 9999px;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: 'Kanit', var(--font-kanit), sans-serif;
+}
+
+/* Toast slide-in animation */
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateX(100px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Fade-in for dashboard sections */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Wiggle animation for icons */
+@keyframes wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-3deg); }
+  75% { transform: rotate(3deg); }
+}
+
+.animate-slideIn {
+  animation: slideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.4s ease-out;
+}
+
+.animate-wiggle {
+  animation: wiggle 1.5s ease-in-out infinite;
 }
