@@ -5,6 +5,8 @@ import * as XLSX from 'xlsx';
 import Pagination from './Pagination';
 import { showToast } from './Toast';
 import { usePagination } from '@/hooks/usePagination';
+import SearchableStaffSelect from './SearchableStaffSelect';
+import TrainingFormModal from './TrainingFormModal';
 
 interface TrainingsViewProps {
     currentUser: any;
@@ -15,17 +17,9 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
     const [trainings, setTrainings] = useState<any[]>([]);
     const [personnel, setPersonnel] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
-    const [saveLoading, setSaveLoading] = useState(false);
 
     // Selector for admin/head
     const [selectedStaffId, setSelectedStaffId] = useState('');
-
-    // Searchable dropdown state
-    const [isOpen, setIsOpen] = useState(false);
-    const [searchTerm, setSearchTerm] = useState('');
-    const [focusedIndex, setFocusedIndex] = useState(0);
-    const dropdownRef = useRef<HTMLDivElement>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
 
     // URL Query Pagination Hook
     const { currentPage, itemsPerPage, setCurrentPage, setItemsPerPage, resetPage } = usePagination(5);
@@ -34,19 +28,6 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [modalMode, setModalMode] = useState<'add' | 'edit'>('add');
     const [selectedTraining, setSelectedTraining] = useState<any | null>(null);
-
-    // Form Fields
-    const [courseName, setCourseName] = useState('');
-    const [institute, setInstitute] = useState('');
-    const [trainingDate, setTrainingDate] = useState('');
-    const [expiryDate, setExpiryDate] = useState('');
-    const [hours, setHours] = useState<number | string>('');
-    const [cneu, setCneu] = useState<number | string>('');
-    const [trainingType, setTrainingType] = useState('อบรมภายใน (In-house)');
-    const [cost, setCost] = useState<number | string>('');
-    const [certificateFile, setCertificateFile] = useState<string>(''); // Base64
-    const [certificateName, setCertificateName] = useState<string>(''); // Filename
-    const [customTrainingType, setCustomTrainingType] = useState('');
     const [dbTrainingTypes, setDbTrainingTypes] = useState<any[]>([]);
 
     // Standalone delete state
@@ -54,18 +35,6 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
     const [trainingToDelete, setTrainingToDelete] = useState<any | null>(null);
 
     const isAdminOrHead = currentUser.role === 'admin' || currentUser.role === 'head';
-
-    useEffect(() => {
-        function handleClickOutside(event: MouseEvent) {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        }
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-        };
-    }, []);
 
     useEffect(() => {
         fetchInitialData();
@@ -94,18 +63,15 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
                 if (storedStaffId === 'none') {
                     // Explicitly cleared by user previously: keep selection empty
                     setSelectedStaffId('');
-                    setSearchTerm('');
                     setTrainings([]);
                 } else {
                     const storedStaff = storedStaffId ? filteredP.find((p: any) => p.staffId === storedStaffId) : null;
                     if (storedStaff) {
                         setSelectedStaffId(storedStaff.staffId);
-                        setSearchTerm(storedStaff.fullname);
                         await fetchTrainings(storedStaff.staffId);
                     } else {
                         // Default to first personnel for admin/head
                         setSelectedStaffId(filteredP[0].staffId);
-                        setSearchTerm(filteredP[0].fullname);
                         await fetchTrainings(filteredP[0].staffId);
                     }
                 }
@@ -129,157 +95,22 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
 
     const handleSelectStaff = async (staff: any) => {
         setSelectedStaffId(staff.staffId);
-        setSearchTerm(staff.fullname);
-        setIsOpen(false);
         setLoading(true);
         await fetchTrainings(staff.staffId);
         setLoading(false);
         sessionStorage.setItem('selectedStaffId', staff.staffId);
     };
 
-    const getFilteredPersonnel = () => {
-        return personnel.filter(p =>
-            (p.fullname || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (p.nickname || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (p.staffId || '').toLowerCase().includes(searchTerm.toLowerCase())
-        );
-    };
-
-    const handleStaffChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
-        const sId = e.target.value;
-        setSelectedStaffId(sId);
-        setLoading(true);
-        await fetchTrainings(sId);
-        setLoading(false);
-    };
-
     const handleOpenAdd = () => {
         setModalMode('add');
         setSelectedTraining(null);
-        setCourseName('');
-        setInstitute('');
-        setTrainingDate('');
-        setExpiryDate('');
-        setHours('');
-        setCneu('');
-        setTrainingType('อบรมภายใน (In-house)');
-        setCost('');
-        setCertificateFile('');
-        setCertificateName('');
-        setCustomTrainingType('');
         setIsModalOpen(true);
     };
 
     const handleOpenEdit = (t: any) => {
         setModalMode('edit');
         setSelectedTraining(t);
-        setCourseName(t.courseName);
-        setInstitute(t.institute);
-        setTrainingDate(t.trainingDate);
-        setExpiryDate(t.expiryDate || '');
-        setHours(t.hours !== null && t.hours !== undefined ? t.hours : '');
-        setCneu(t.cneu !== null && t.cneu !== undefined ? t.cneu : '');
-        setCost(t.cost !== null && t.cost !== undefined ? t.cost : '');
-        setCertificateFile(t.certificateFile || '');
-        setCertificateName(t.certificateName || '');
-
-        const standardTypes = [
-            'อบรมภายใน (In-house)',
-            'อบรมภายนอก (External)',
-            'จัดประชุม/KM (Knowledge Management)',
-            'อบรมเฉพาะทาง (Specialty)'
-        ];
-        const matchedType = dbTrainingTypes.find(type => type.id === t.trainingTypeId || type.name === t.trainingType);
-        if (matchedType && matchedType.name !== 'อื่นๆ') {
-            setTrainingType(matchedType.name);
-            setCustomTrainingType('');
-        } else if (t.trainingType) {
-            setTrainingType('อื่นๆ');
-            setCustomTrainingType(t.trainingType);
-        } else {
-            setTrainingType('อบรมภายใน (In-house)');
-            setCustomTrainingType('');
-        }
-
         setIsModalOpen(true);
-    };
-
-    const handleSaveSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setSaveLoading(true);
-
-        if (!selectedStaffId) {
-            showToast('ไม่พบรหัสบุคลากรในการเชื่อมโยงประวัติฝึกอบรม', 'warning');
-            setSaveLoading(false);
-            return;
-        }
-
-        try {
-            let selectedTypeObj = dbTrainingTypes.find(
-                type => type.name.toLowerCase() === trainingType.toLowerCase()
-            );
-
-            let finalTrainingTypeId = selectedTypeObj ? selectedTypeObj.id : null;
-            let finalTrainingTypeName = trainingType;
-
-            if (trainingType === 'อื่นๆ') {
-                const customName = customTrainingType.trim();
-                if (!customName) {
-                    showToast('โปรดระบุประเภทการฝึกอบรมอื่นๆ', 'warning');
-                    setSaveLoading(false);
-                    return;
-                }
-
-                // Check if this custom name is actually already in dbTrainingTypes list
-                const existingCustomType = dbTrainingTypes.find(
-                    type => type.name.toLowerCase() === customName.toLowerCase()
-                );
-
-                if (existingCustomType) {
-                    finalTrainingTypeId = existingCustomType.id;
-                    finalTrainingTypeName = existingCustomType.name;
-                } else {
-                    // Create new training type in DB on-the-fly!
-                    const newType = await dbClient.trainingTypes.create({ name: customName });
-
-                    // Add it to our local state so future forms can see it
-                    setDbTrainingTypes(prev => [...prev, newType]);
-                    finalTrainingTypeId = newType.id;
-                    finalTrainingTypeName = newType.name;
-                }
-            }
-
-            const fields = {
-                staffId: selectedStaffId,
-                courseName: courseName.trim(),
-                institute: institute.trim(),
-                trainingDate: trainingDate,
-                expiryDate: expiryDate || null,
-                hours: hours !== '' ? Number(hours) : null,
-                cneu: cneu !== '' ? String(cneu) : null,
-                trainingTypeId: finalTrainingTypeId,
-                cost: cost !== '' ? Number(cost) : null,
-                certificateFile: certificateFile || null,
-                certificateName: certificateName || null,
-                licenseTypeId: null
-            };
-
-            if (modalMode === 'add') {
-                await dbClient.trainings.create(fields);
-            } else {
-                await dbClient.trainings.update(selectedTraining.id, fields);
-            }
-
-            await fetchTrainings(selectedStaffId);
-            showToast('บันทึกประวัติการพัฒนาบุคลากรเรียบร้อย', 'success');
-            setTimeout(() => {
-                setIsModalOpen(false);
-                setSaveLoading(false);
-            }, 1200);
-        } catch (err) {
-            showToast('เกิดข้อผิดพลาดในการบันทึกประวัติการพัฒนาบุคลากร', 'error');
-            setSaveLoading(false);
-        }
     };
 
     const triggerDelete = (t: any) => {
@@ -320,7 +151,7 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
             'ชื่อพนักงาน': staffName,
             'หลักสูตรที่เข้าจัดฝึกอบรม': t.courseName,
             'หน่วยงานที่จัด/สถาบัน': t.institute,
-            'ประเภทการอบรม': t.trainingType || 'อบรมภายใน',
+            'ประเภทการอบรม': t.trainingType || 'อบรมภายใน / ภายนอก',
             'จำนวนชั่วโมง': t.hours !== null && t.hours !== undefined ? `${t.hours} ชั่วโมง` : '-',
             'หน่วยคะแนน CNEU': t.cneu !== null && t.cneu !== undefined ? Number(t.cneu) : '-',
             'งบประมาณ': t.cost !== null && t.cost !== undefined ? `${t.cost} บาท` : '-',
@@ -385,90 +216,16 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
                 <div className="flex flex-wrap gap-2.5 items-center justify-end w-full sm:w-auto">
                     {/* Header Switcher for Admin/Head */}
                     {isAdminOrHead && (
-                        <div className="relative font-sans text-left min-w-[200px]" ref={dropdownRef}>
-                            <div className="relative">
-                                <input
-                                    ref={inputRef}
-                                    type="text"
-                                    value={isOpen ? searchTerm : (personnel.find(p => p.staffId === selectedStaffId)?.fullname || '')}
-                                    onChange={(e) => {
-                                        setSearchTerm(e.target.value);
-                                        setFocusedIndex(0);
-                                    }}
-                                    onFocus={(e) => {
-                                        setSearchTerm(personnel.find(p => p.staffId === selectedStaffId)?.fullname || '');
-                                        setIsOpen(true);
-                                        setFocusedIndex(0);
-                                        setTimeout(() => {
-                                            e.target.select();
-                                        }, 50);
-                                    }}
-                                    onKeyDown={(e) => {
-                                        const filtered = getFilteredPersonnel();
-                                        if (e.key === 'ArrowDown') {
-                                            e.preventDefault();
-                                            setFocusedIndex(prev => Math.min(prev + 1, filtered.length - 1));
-                                        } else if (e.key === 'ArrowUp') {
-                                            e.preventDefault();
-                                            setFocusedIndex(prev => Math.max(prev - 1, 0));
-                                        } else if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            if (filtered[focusedIndex]) {
-                                                handleSelectStaff(filtered[focusedIndex]);
-                                            }
-                                        } else if (e.key === 'Escape') {
-                                            setIsOpen(false);
-                                        }
-                                    }}
-                                    placeholder="พิมพ์ชื่อเพื่อค้นพยาบาล..."
-                                    className="px-3 py-2 pr-8 rounded-xl border border-gray-200 text-xs font-semibold font-sans bg-white focus:border-brand focus:outline-none w-full"
-                                />
-                                {Boolean(isOpen ? searchTerm : selectedStaffId) && (
-                                    <button
-                                        type="button"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSearchTerm('');
-                                            setSelectedStaffId('');
-                                            setTrainings([]);
-                                            setFocusedIndex(0);
-                                            setIsOpen(false);
-                                            sessionStorage.setItem('selectedStaffId', 'none');
-                                        }}
-                                        className="absolute right-7 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-650 text-xs px-1 cursor-pointer font-bold animate-fadeIn"
-                                    >
-                                        ✕
-                                    </button>
-                                )}
-                                <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400 text-[10px]">
-                                    🔍
-                                </div>
-                            </div>
-
-                            {isOpen && (
-                                <div className="absolute right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-50 py-1 font-sans w-56">
-                                    {getFilteredPersonnel().length === 0 ? (
-                                        <div className="px-4 py-2.5 text-xs text-gray-400">ไม่พบรายชื่อบุคลากร</div>
-                                    ) : (
-                                        getFilteredPersonnel().map((p, idx) => (
-                                            <button
-                                                key={p.id}
-                                                type="button"
-                                                onClick={() => handleSelectStaff(p)}
-                                                onMouseEnter={() => setFocusedIndex(idx)}
-                                                className={`w-full text-left px-4 py-2 text-xs hover:bg-brand/5 hover:text-brand font-semibold transition-colors flex items-center justify-between border-l-2 ${idx === focusedIndex ? 'bg-teal-50/50 border-brand text-brand' : 'border-transparent text-gray-700'}`}
-                                            >
-                                                <span>
-                                                    {p.fullname}
-                                                    {p.nickname ? <span className="text-gray-400 font-medium ml-1.5">({p.nickname})</span> : ''}
-                                                </span>
-                                                <span className="text-[10px] text-gray-400 font-mono font-normal">ID: {p.staffId}</span>
-                                            </button>
-                                        ))
-                                    )}
-                                </div>
-                            )}
-                        </div>
+                        <SearchableStaffSelect
+                            personnel={personnel}
+                            selectedStaffId={selectedStaffId}
+                            onSelectStaff={handleSelectStaff}
+                            onClearSelection={() => {
+                                setSelectedStaffId('');
+                                setTrainings([]);
+                                sessionStorage.setItem('selectedStaffId', 'none');
+                            }}
+                        />
                     )}
 
                     <button
@@ -539,12 +296,6 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
                                                     target="_blank"
                                                     rel="noreferrer"
                                                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand hover:text-brand-hover hover:underline"
-                                                    onClick={(e) => {
-                                                        // Allow new window viewport open if it's application/pdf or image
-                                                        if (t.certificateFile.startsWith('data:application/pdf') || t.certificateFile.startsWith('data:image/')) {
-                                                            // Let default target="_blank" happen but don't force download on double click
-                                                        }
-                                                    }}
                                                 >
                                                     <span>📎 ใบประกาศ: {t.certificateName || 'ดูไฟล์แนบ'}</span>
                                                 </a>
@@ -599,220 +350,81 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
             />
 
             {/* Edit / Add Modal */}
-            {isModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs">
-                    <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 transform duration-300 animate-slide-up">
-                        <div className="flex justify-between items-center pb-4 border-b border-gray-100 mb-5">
-                            <h3 className="text-lg font-bold text-gray-800 font-sans">
-                                {modalMode === 'add' ? '➕ เพิ่มบันทึกอบรมสัมมนา' : '✏️ แก้ไขบันทึกการอบรม'}
-                            </h3>
-                            <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-700 text-lg cursor-pointer">✕</button>
-                        </div>
+            <TrainingFormModal
+                isOpen={isModalOpen}
+                mode={modalMode}
+                onClose={() => setIsModalOpen(false)}
+                dbTrainingTypes={dbTrainingTypes}
+                initialTraining={selectedTraining}
+                onSubmit={async (fields) => {
+                    if (!selectedStaffId) {
+                        showToast('ไม่พบรหัสบุคลากรในการเชื่อมโยงประวัติฝึกอบรม', 'warning');
+                        return;
+                    }
 
-                        <form onSubmit={handleSaveSubmit} className="space-y-4">
-                            <div className="space-y-1.5">
-                                <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                    ชื่อหัวข้ออบรมหลักสูตร *
-                                </label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={courseName}
-                                    onChange={(e) => setCourseName(e.target.value)}
-                                    placeholder="เช่น การอบรมช่วยวิกฤต ACLS 2026"
-                                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-brand text-sm"
-                                />
-                            </div>
+                    try {
+                        let selectedTypeObj = dbTrainingTypes.find(
+                            type => type.name.toLowerCase() === fields.trainingType.toLowerCase()
+                        );
 
-                            <div className="space-y-1.5">
-                                <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                    สถาบันที่จัดสร้างการอบรม *
-                                </label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={institute}
-                                    onChange={(e) => setInstitute(e.target.value)}
-                                    placeholder="เช่น คณะแพทยศาสตร์ มหาวิทยาลัยเชียงใหม่"
-                                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-brand text-sm"
-                                />
-                            </div>
+                        let finalTrainingTypeId = selectedTypeObj ? selectedTypeObj.id : null;
 
-                            <div className="space-y-1.5">
-                                <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                    วันที่เข้ารับการอบรมสัมมนา *
-                                </label>
-                                <input
-                                    type="date"
-                                    required
-                                    value={trainingDate}
-                                    onChange={(e) => setTrainingDate(e.target.value)}
-                                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm"
-                                />
-                            </div>
+                        if (fields.trainingType === 'อื่นๆ') {
+                            const customName = fields.customTrainingType.trim();
+                            if (!customName) {
+                                showToast('โปรดระบุประเภทการฝึกอบรมอื่นๆ', 'warning');
+                                return;
+                            }
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-1.5 col-span-2">
-                                    <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                        ประเภทการฝึกอบรม *
-                                    </label>
-                                    <select
-                                        value={trainingType}
-                                        onChange={(e) => setTrainingType(e.target.value)}
-                                        className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm bg-white focus:outline-none focus:ring-1 focus:ring-brand"
-                                    >
-                                        {/* Generate option lists from DB seed values, except Others which we append explicitly at the bottom */}
-                                        {dbTrainingTypes
-                                            .filter((t: any) => t.name !== 'อื่นๆ')
-                                            .map((t: any) => (
-                                                <option key={t.id} value={t.name}>{t.name}</option>
-                                            ))
-                                        }
-                                        <option value="อื่นๆ">อื่นๆ (ระบุพิเศษ)</option>
-                                    </select>
-                                </div>
+                            // Check if this custom name is actually already in dbTrainingTypes list
+                            const existingCustomType = dbTrainingTypes.find(
+                                type => type.name.toLowerCase() === customName.toLowerCase()
+                            );
 
-                                {trainingType === 'อื่นๆ' && (
-                                    <div className="space-y-1.5 col-span-2 animate-fadeIn animate-duration-200">
-                                        <label className="block text-sm font-semibold text-brand font-sans">
-                                            ระบุประเภทการฝึกอบรมอื่นๆ *
-                                        </label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={customTrainingType}
-                                            onChange={(e) => setCustomTrainingType(e.target.value)}
-                                            placeholder="โปรดระบุประเภทการฝึกอบรม (เช่น อบรมศึกษาดูงาน)"
-                                            className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-brand text-sm focus:outline-none"
-                                        />
-                                    </div>
-                                )}
+                            if (existingCustomType) {
+                                finalTrainingTypeId = existingCustomType.id;
+                            } else {
+                                // Create new training type in DB on-the-fly!
+                                const newType = await dbClient.trainingTypes.create({ name: customName });
 
-                                <div className="space-y-1.5">
-                                    <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                        จำนวนชั่วโมง
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        value={hours}
-                                        onChange={(e) => setHours(e.target.value)}
-                                        placeholder="เช่น 8"
-                                        className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-brand text-sm focus:outline-none"
-                                    />
-                                </div>
+                                // Add it to our local state so future forms can see it
+                                setDbTrainingTypes(prev => [...prev, newType]);
+                                finalTrainingTypeId = newType.id;
+                            }
+                        }
 
-                                <div className="space-y-1.5">
-                                    <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                        หน่วยคะแนน CNEU
-                                    </label>
-                                    <input
-                                        type="number"
-                                        step="0.01"
-                                        min={0}
-                                        value={cneu}
-                                        onChange={(e) => setCneu(e.target.value)}
-                                        placeholder="เช่น 5"
-                                        className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-brand text-sm focus:outline-none"
-                                    />
-                                </div>
+                        const saveFields = {
+                            staffId: selectedStaffId,
+                            courseName: fields.courseName.trim(),
+                            institute: fields.institute.trim(),
+                            trainingDate: fields.trainingDate,
+                            expiryDate: fields.expiryDate || null,
+                            hours: fields.hours !== '' ? Number(fields.hours) : null,
+                            cneu: fields.cneu !== '' ? String(fields.cneu) : null,
+                            trainingTypeId: finalTrainingTypeId,
+                            cost: fields.cost !== '' ? Number(fields.cost) : null,
+                            certificateFile: fields.certificateFile || null,
+                            certificateName: fields.certificateName || null,
+                            licenseTypeId: null
+                        };
 
-                                <div className="space-y-1.5">
-                                    <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                        งบประมาณ (บาท)
-                                    </label>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        value={cost}
-                                        onChange={(e) => setCost(e.target.value)}
-                                        placeholder="เช่น 1500"
-                                        className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-brand text-sm focus:outline-none"
-                                    />
-                                </div>
+                        if (modalMode === 'add') {
+                            await dbClient.trainings.create(saveFields);
+                        } else {
+                            await dbClient.trainings.update(selectedTraining.id, saveFields);
+                        }
 
-                                <div className="space-y-1.5">
-                                    <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                        วันหมดอายุ (ถ้ามี)
-                                    </label>
-                                    <input
-                                        type="date"
-                                        value={expiryDate}
-                                        onChange={(e) => setExpiryDate(e.target.value)}
-                                        className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none"
-                                    />
-                                </div>
-
-                                {/* File Attachment Upload */}
-                                <div className="space-y-1.5 col-span-2">
-                                    <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                        ใบประกาศนียบัตร / ใบรับรอง (ไฟล์แนบ)
-                                    </label>
-                                    <div className="flex items-center gap-3">
-                                        <label className="flex-1 flex flex-col items-center justify-center border border-dashed border-gray-300 rounded-xl py-3 px-4 bg-gray-50/50 hover:bg-brand/5 hover:border-brand transition-all cursor-pointer">
-                                            <span className="text-xs text-gray-500 font-sans font-semibold text-center truncate w-full max-w-[280px]">
-                                                {certificateName ? `📄 ${certificateName}` : '📁 เลือกไฟล์ (PDF, PNG, JPG)'}
-                                            </span>
-                                            <input
-                                                type="file"
-                                                className="hidden"
-                                                accept="application/pdf,image/*"
-                                                onChange={(e) => {
-                                                    const file = e.target.files?.[0];
-                                                    if (file) {
-                                                        if (file.size > 5 * 1024 * 1024) {
-                                                            showToast('ขนาดไฟล์ต้องไม่เกิน 5MB', 'warning');
-                                                            return;
-                                                        }
-                                                        setCertificateName(file.name);
-                                                        const reader = new FileReader();
-                                                        reader.onload = (event) => {
-                                                            if (event.target?.result) {
-                                                                setCertificateFile(event.target.result as string);
-                                                                showToast('อัปโหลดไฟล์เรียบร้อย', 'success');
-                                                            }
-                                                        };
-                                                        reader.readAsDataURL(file);
-                                                    }
-                                                }}
-                                            />
-                                        </label>
-                                        {certificateName && (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setCertificateName('');
-                                                    setCertificateFile('');
-                                                }}
-                                                className="px-3 py-3 border border-red-200 hover:border-red-500 rounded-xl text-red-500 hover:bg-red-50 transition-all font-sans text-xs font-bold shrink-0 cursor-pointer"
-                                            >
-                                                ลบไฟล์
-                                            </button>
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="flex gap-3 pt-4 justify-end">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsModalOpen(false)}
-                                    className="px-4 py-2 text-sm border border-gray-200 text-gray-500 rounded-xl hover:bg-gray-50 cursor-pointer"
-                                >
-                                    ยกเลิก
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={saveLoading}
-                                    className="px-5 py-2.5 text-sm bg-brand hover:bg-brand-hover text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer font-sans"
-                                >
-                                    {saveLoading ? 'กำลังบันทึก...' : 'บันทึก'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+                        await fetchTrainings(selectedStaffId);
+                        showToast('บันทึกประวัติการพัฒนาบุคลากรเรียบร้อย', 'success');
+                        setTimeout(() => {
+                            setIsModalOpen(false);
+                        }, 1200);
+                    } catch (err) {
+                        showToast('เกิดข้อผิดพลาดในการบันทึกประวัติการพัฒนาบุคลากร', 'error');
+                        throw err;
+                    }
+                }}
+            />
 
             {/* Standalone SweetConfirm */}
             <SweetConfirm

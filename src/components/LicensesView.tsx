@@ -4,6 +4,8 @@ import SweetConfirm from './SweetAlert';
 import Pagination from './Pagination';
 import { usePagination } from '@/hooks/usePagination';
 import { showToast } from './Toast';
+import SearchableStaffSelect from './SearchableStaffSelect';
+import LicenseFormModal from './LicenseFormModal';
 
 interface LicensesViewProps {
     currentUser: any;
@@ -14,17 +16,9 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
     const [licenses, setLicenses] = useState<any[]>([]);
     const [personnel, setPersonnel] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
-    const [saveLoading, setSaveLoading] = useState(false);
 
     // If admin/head, they can select a staff member to display
     const [selectedStaffId, setSelectedStaffId] = useState('');
-
-    // Searchable dropdown state
-    const [isOpen, setIsOpen] = useState(false);
-    const [searchTerm, setSearchTerm] = useState('');
-    const [focusedIndex, setFocusedIndex] = useState(0);
-    const dropdownRef = useRef<HTMLDivElement>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
 
     // URL Query Pagination Hook
     const { currentPage, itemsPerPage, setCurrentPage, setItemsPerPage, resetPage } = usePagination(5);
@@ -33,13 +27,6 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [modalMode, setModalMode] = useState<'add' | 'edit'>('add');
     const [selectedLicense, setSelectedLicense] = useState<any | null>(null);
-
-    // Form Fields
-    const [licenseNo, setLicenseNo] = useState('');
-    const [licenseTypeId, setLicenseTypeId] = useState<number | string>('');
-    const [customLicenseType, setCustomLicenseType] = useState('');
-    const [issueDate, setIssueDate] = useState('');
-    const [expiryDate, setExpiryDate] = useState('');
     const [availableTypes, setAvailableTypes] = useState<any[]>([]);
 
     // Standalone delete confirm state
@@ -47,18 +34,6 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
     const [licenseToDelete, setLicenseToDelete] = useState<any | null>(null);
 
     const isAdminOrHead = currentUser.role === 'admin' || currentUser.role === 'head';
-
-    useEffect(() => {
-        function handleClickOutside(event: MouseEvent) {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        }
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-        };
-    }, []);
 
     useEffect(() => {
         fetchInitialData();
@@ -73,7 +48,6 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
                 const types = await dbClient.licenseTypes.findMany();
                 if (types && types.length > 0) {
                     setAvailableTypes(types);
-                    setLicenseTypeId(types[0].id);
                 }
             } catch (err) {
                 console.error('Error fetching dynamic license types, using fallback', err);
@@ -96,18 +70,15 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
                 if (storedStaffId === 'none') {
                     // Explicitly cleared by user previously: keep selection empty
                     setSelectedStaffId('');
-                    setSearchTerm('');
                     setLicenses([]);
                 } else {
                     const storedStaff = storedStaffId ? filteredP.find((p: any) => p.staffId === storedStaffId) : null;
                     if (storedStaff) {
                         setSelectedStaffId(storedStaff.staffId);
-                        setSearchTerm(storedStaff.fullname);
                         await fetchLicenses(storedStaff.staffId);
                     } else {
                         // Default to first personnel for admin/head
                         setSelectedStaffId(filteredP[0].staffId);
-                        setSearchTerm(filteredP[0].fullname);
                         await fetchLicenses(filteredP[0].staffId);
                     }
                 }
@@ -131,119 +102,22 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
 
     const handleSelectStaff = async (staff: any) => {
         setSelectedStaffId(staff.staffId);
-        setSearchTerm(staff.fullname);
-        setIsOpen(false);
         setLoading(true);
         await fetchLicenses(staff.staffId);
         setLoading(false);
         sessionStorage.setItem('selectedStaffId', staff.staffId);
     };
 
-    const getFilteredPersonnel = () => {
-        return personnel.filter(p =>
-            (p.fullname || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (p.nickname || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (p.staffId || '').toLowerCase().includes(searchTerm.toLowerCase())
-        );
-    };
-
-    const handleStaffChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
-        const sId = e.target.value;
-        setSelectedStaffId(sId);
-        setLoading(true);
-        await fetchLicenses(sId);
-        setLoading(false);
-    };
-
     const handleOpenAdd = () => {
         setModalMode('add');
         setSelectedLicense(null);
-        setLicenseNo('');
-        setLicenseTypeId(availableTypes.length > 0 ? availableTypes[0].id : '');
-        setCustomLicenseType('');
-        setIssueDate('');
-        setExpiryDate('');
         setIsModalOpen(true);
     };
 
     const handleOpenEdit = (lic: any) => {
         setModalMode('edit');
         setSelectedLicense(lic);
-        setLicenseNo(lic.licenseNo);
-        setLicenseTypeId(lic.licenseTypeId || '');
-        setCustomLicenseType('');
-        setIssueDate(lic.issueDate);
-        setExpiryDate(lic.expiryDate);
         setIsModalOpen(true);
-    };
-
-    const handleSaveSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setSaveLoading(true);
-
-        if (!selectedStaffId) {
-            showToast('ไม่พบรหัสบุคลากรในการผูกข้อมูลใบอนุญาต', 'warning');
-            setSaveLoading(false);
-            return;
-        }
-
-        try {
-            let finalLicenseTypeId = Number(licenseTypeId);
-            const otherType = availableTypes.find(t => t.name === 'อื่นๆ');
-            const isOtherSelected = otherType && Number(licenseTypeId) === otherType.id;
-
-            if (isOtherSelected) {
-                const cleanedCustomName = customLicenseType.trim();
-                if (!cleanedCustomName) {
-                    showToast('โปรดระบุประเภทใบอนุญาตอื่นๆ', 'warning');
-                    setSaveLoading(false);
-                    return;
-                }
-
-                // Check if this type name already exists in availableTypes (case-insensitive)
-                const existingType = availableTypes.find(
-                    t => t.name.toLowerCase() === cleanedCustomName.toLowerCase()
-                );
-
-                if (existingType) {
-                    finalLicenseTypeId = existingType.id;
-                } else {
-                    const newTypeObj = await dbClient.licenseTypes.create({ name: cleanedCustomName });
-                    if (newTypeObj && newTypeObj.id) {
-                        finalLicenseTypeId = newTypeObj.id;
-                        // Refresh availableTypes list dynamically
-                        const updatedTypes = await dbClient.licenseTypes.findMany();
-                        setAvailableTypes(updatedTypes);
-                    } else {
-                        throw new Error('Failed to create custom license type');
-                    }
-                }
-            }
-
-            const fields = {
-                staffId: selectedStaffId,
-                licenseNo: licenseNo.trim(),
-                licenseTypeId: finalLicenseTypeId,
-                issueDate: issueDate,
-                expiryDate: expiryDate
-            };
-
-            if (modalMode === 'add') {
-                await dbClient.licenses.create(fields);
-            } else {
-                await dbClient.licenses.update(selectedLicense.id, fields);
-            }
-
-            await fetchLicenses(selectedStaffId);
-            showToast('บันทึกข้อมูลใบอนุญาตประกอบวิชาชีพเรียบร้อย', 'success');
-            setTimeout(() => {
-                setIsModalOpen(false);
-                setSaveLoading(false);
-            }, 1200);
-        } catch (err) {
-            showToast('เกิดข้อผิดพลาดในการบันทึกใบอนุญาตประกอบวิชาชีพ', 'error');
-            setSaveLoading(false);
-        }
     };
 
     const triggerDelete = (lic: any) => {
@@ -344,90 +218,16 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
                 <div className="flex gap-3 w-full sm:w-auto justify-end">
                     {/* Header Switcher for Admin/Head */}
                     {isAdminOrHead && (
-                        <div className="relative font-sans text-left min-w-[200px]" ref={dropdownRef}>
-                            <div className="relative">
-                                <input
-                                    ref={inputRef}
-                                    type="text"
-                                    value={isOpen ? searchTerm : (personnel.find(p => p.staffId === selectedStaffId)?.fullname || '')}
-                                    onChange={(e) => {
-                                        setSearchTerm(e.target.value);
-                                        setFocusedIndex(0);
-                                    }}
-                                    onFocus={(e) => {
-                                        setSearchTerm(personnel.find(p => p.staffId === selectedStaffId)?.fullname || '');
-                                        setIsOpen(true);
-                                        setFocusedIndex(0);
-                                        setTimeout(() => {
-                                            e.target.select();
-                                        }, 50);
-                                    }}
-                                    onKeyDown={(e) => {
-                                        const filtered = getFilteredPersonnel();
-                                        if (e.key === 'ArrowDown') {
-                                            e.preventDefault();
-                                            setFocusedIndex(prev => Math.min(prev + 1, filtered.length - 1));
-                                        } else if (e.key === 'ArrowUp') {
-                                            e.preventDefault();
-                                            setFocusedIndex(prev => Math.max(prev - 1, 0));
-                                        } else if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            if (filtered[focusedIndex]) {
-                                                handleSelectStaff(filtered[focusedIndex]);
-                                            }
-                                        } else if (e.key === 'Escape') {
-                                            setIsOpen(false);
-                                        }
-                                    }}
-                                    placeholder="พิมพ์ชื่อเพื่อค้นพยาบาล..."
-                                    className="px-3 py-2 pr-8 rounded-xl border border-gray-200 text-xs font-semibold font-sans bg-white focus:border-brand focus:outline-none w-full"
-                                />
-                                {Boolean(isOpen ? searchTerm : selectedStaffId) && (
-                                    <button
-                                        type="button"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSearchTerm('');
-                                            setSelectedStaffId('');
-                                            setLicenses([]);
-                                            setFocusedIndex(0);
-                                            setIsOpen(false);
-                                            sessionStorage.setItem('selectedStaffId', 'none');
-                                        }}
-                                        className="absolute right-7 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-650 text-xs px-1 cursor-pointer font-bold animate-fadeIn"
-                                    >
-                                        ✕
-                                    </button>
-                                )}
-                                <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400 text-[10px]">
-                                    🔍
-                                </div>
-                            </div>
-
-                            {isOpen && (
-                                <div className="absolute right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-50 py-1 font-sans w-56">
-                                    {getFilteredPersonnel().length === 0 ? (
-                                        <div className="px-4 py-2.5 text-xs text-gray-400">ไม่พบรายชื่อบุคลากร</div>
-                                    ) : (
-                                        getFilteredPersonnel().map((p, idx) => (
-                                            <button
-                                                key={p.id}
-                                                type="button"
-                                                onClick={() => handleSelectStaff(p)}
-                                                onMouseEnter={() => setFocusedIndex(idx)}
-                                                className={`w-full text-left px-4 py-2 text-xs hover:bg-brand/5 hover:text-brand font-semibold transition-colors flex items-center justify-between border-l-2 ${idx === focusedIndex ? 'bg-teal-50/50 border-brand text-brand' : 'border-transparent text-gray-700'}`}
-                                            >
-                                                <span>
-                                                    {p.fullname}
-                                                    {p.nickname ? <span className="text-gray-400 font-medium ml-1.5">({p.nickname})</span> : ''}
-                                                </span>
-                                                <span className="text-[10px] text-gray-400 font-mono font-normal">ID: {p.staffId}</span>
-                                            </button>
-                                        ))
-                                    )}
-                                </div>
-                            )}
-                        </div>
+                        <SearchableStaffSelect
+                            personnel={personnel}
+                            selectedStaffId={selectedStaffId}
+                            onSelectStaff={handleSelectStaff}
+                            onClearSelection={() => {
+                                setSelectedStaffId('');
+                                setLicenses([]);
+                                sessionStorage.setItem('selectedStaffId', 'none');
+                            }}
+                        />
                     )}
 
                     <button
@@ -525,133 +325,74 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
             />
 
             {/* Edit / Add Modal */}
-            {isModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs">
-                    <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 transform duration-300 animate-slide-up">
-                        <div className="flex justify-between items-center pb-4 border-b border-gray-100 mb-5">
-                            <h3 className="text-lg font-bold text-gray-800 font-sans">
-                                {modalMode === 'add' ? '➕ เพิ่มใบประกอบวิชาชีพใหม่' : '✏️ แก้ไขใบประกอบวิชาชีพ'}
-                            </h3>
-                            <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-700 text-lg cursor-pointer">✕</button>
-                        </div>
+            <LicenseFormModal
+                isOpen={isModalOpen}
+                mode={modalMode}
+                onClose={() => setIsModalOpen(false)}
+                availableTypes={availableTypes}
+                initialLicense={selectedLicense}
+                onSubmit={async (fields) => {
+                    if (!selectedStaffId) {
+                        showToast('ไม่พบรหัสบุคลากรในการผูกข้อมูลใบอนุญาต', 'warning');
+                        return;
+                    }
+                    try {
+                        let finalLicenseTypeId = Number(fields.licenseTypeId);
+                        const otherType = availableTypes.find(t => t.name === 'อื่นๆ');
+                        const isOtherSelected = otherType && Number(fields.licenseTypeId) === otherType.id;
 
-                        <form onSubmit={handleSaveSubmit} className="space-y-4">
-                            <div className="space-y-1.5">
-                                <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                    เลขที่ใบอนุญาต (License No.) *
-                                </label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={licenseNo}
-                                    onChange={(e) => setLicenseNo(e.target.value)}
-                                    placeholder="เช่น 6721351104"
-                                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-brand text-sm"
-                                />
-                            </div>
+                        if (isOtherSelected) {
+                            const cleanedCustomName = fields.customLicenseType.trim();
+                            if (!cleanedCustomName) {
+                                showToast('โปรดระบุประเภทใบอนุญาตอื่นๆ', 'warning');
+                                return;
+                            }
 
-                            <div className="space-y-1.5">
-                                <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                    ประเภทใบอนุญาต *
-                                </label>
-                                <select
-                                    value={licenseTypeId}
-                                    onChange={(e) => setLicenseTypeId(Number(e.target.value))}
-                                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm bg-white"
-                                >
-                                    {availableTypes.length > 0 ? (
-                                        <>
-                                            {availableTypes
-                                                .filter((t) => t.name !== 'อื่นๆ')
-                                                .map((t) => (
-                                                    <option key={t.id} value={t.id}>{t.name}</option>
-                                                ))
-                                            }
-                                            {availableTypes
-                                                .filter((t) => t.name === 'อื่นๆ')
-                                                .map((t) => (
-                                                    <option key={t.id} value={t.id}>{t.name}</option>
-                                                ))
-                                            }
-                                        </>
-                                    ) : (
-                                        <>
-                                            <option value={1}>ใบอนุญาตพยาบาลและการผดุงครรภ์</option>
-                                            <option value={2}>ใบอนุญาตผู้ช่วยพยาบาล (PN)</option>
-                                            <option value={3}>ใบประกอบพยาบาลเฉพาะทาง</option>
-                                            <option value={4}>อื่นๆ</option>
-                                        </>
-                                    )}
-                                </select>
-                            </div>
+                            // Check if this type name already exists in availableTypes (case-insensitive)
+                            const existingType = availableTypes.find(
+                                t => t.name.toLowerCase() === cleanedCustomName.toLowerCase()
+                            );
 
-                            {(() => {
-                                const otherType = availableTypes.find(t => t.name === 'อื่นๆ');
-                                const isOtherSelected = otherType && Number(licenseTypeId) === otherType.id;
-                                if (!isOtherSelected) return null;
-                                return (
-                                    <div className="space-y-1.5 animate-fadeIn">
-                                        <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                            ระบุประเภทใบอนุญาตอื่นๆ *
-                                        </label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={customLicenseType}
-                                            onChange={(e) => setCustomLicenseType(e.target.value)}
-                                            placeholder="โปรดระบุประเภทใบอนุญาต"
-                                            className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-brand text-sm"
-                                        />
-                                    </div>
-                                );
-                            })()}
+                            if (existingType) {
+                                finalLicenseTypeId = existingType.id;
+                            } else {
+                                const newTypeObj = await dbClient.licenseTypes.create({ name: cleanedCustomName });
+                                if (newTypeObj && newTypeObj.id) {
+                                    finalLicenseTypeId = newTypeObj.id;
+                                    // Refresh availableTypes list dynamically
+                                    const updatedTypes = await dbClient.licenseTypes.findMany();
+                                    setAvailableTypes(updatedTypes);
+                                } else {
+                                    throw new Error('Failed to create custom license type');
+                                }
+                            }
+                        }
 
-                            <div className="space-y-1.5">
-                                <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                    วันที่ออกใบอนุญาต *
-                                </label>
-                                <input
-                                    type="date"
-                                    required
-                                    value={issueDate}
-                                    onChange={(e) => setIssueDate(e.target.value)}
-                                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm"
-                                />
-                            </div>
+                        const saveFields = {
+                            staffId: selectedStaffId,
+                            licenseNo: fields.licenseNo.trim(),
+                            licenseTypeId: finalLicenseTypeId,
+                            issueDate: fields.issueDate,
+                            expiryDate: fields.expiryDate
+                        };
 
-                            <div className="space-y-1.5">
-                                <label className="block text-sm font-semibold text-gray-700 font-sans">
-                                    วันที่ใบประกอบหมดอายุ *
-                                </label>
-                                <input
-                                    type="date"
-                                    required
-                                    value={expiryDate}
-                                    onChange={(e) => setExpiryDate(e.target.value)}
-                                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm"
-                                />
-                            </div>
+                        if (modalMode === 'add') {
+                            await dbClient.licenses.create(saveFields);
+                        } else {
+                            await dbClient.licenses.update(selectedLicense.id, saveFields);
+                        }
 
-                            <div className="flex gap-3 pt-4 justify-end">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsModalOpen(false)}
-                                    className="px-4 py-2 text-sm border border-gray-200 text-gray-500 rounded-xl hover:bg-gray-50 cursor-pointer"
-                                >
-                                    ยกเลิก
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={saveLoading}
-                                    className="px-5 py-2.5 text-sm bg-brand hover:bg-brand-hover text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer font-sans"
-                                >
-                                    {saveLoading ? 'กำลังบันทึก...' : 'บันทึก'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+                        await fetchLicenses(selectedStaffId);
+                        showToast('บันทึกข้อมูลใบอนุญาตประกอบวิชาชีพเรียบร้อย', 'success');
+                        setTimeout(() => {
+                            setIsModalOpen(false);
+                        }, 1200);
+                    } catch (err) {
+                        showToast('เกิดข้อผิดพลาดในการบันทึกใบอนุญาตประกอบวิชาชีพ', 'error');
+                        throw err;
+                    }
+                }}
+            />
 
             {/* SweetConfirm check deletes */}
             <SweetConfirm

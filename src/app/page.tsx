@@ -15,10 +15,10 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (!loading && currentUser && currentPersonnel) {
+    if (!loading && currentUser) {
       router.replace('/dashboard');
     }
-  }, [loading, currentUser, currentPersonnel, router]);
+  }, [loading, currentUser, router]);
 
   if (!mounted || loading) {
     return (
@@ -29,7 +29,7 @@ export default function Home() {
     );
   }
 
-  if (currentUser && currentPersonnel) {
+  if (currentUser) {
     return null; // will redirect
   }
 

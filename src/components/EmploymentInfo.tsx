@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { dbClient } from '@/lib/db-client';
+import SearchableStaffSelect from './SearchableStaffSelect';
 
 interface EmploymentInfoProps {
     currentUser: any;
@@ -11,31 +12,12 @@ export default function EmploymentInfo({ currentUser, currentPersonnel }: Employ
     const [loading, setLoading] = useState(false);
     const [selectedStaffId, setSelectedStaffId] = useState('');
 
-    // Searchable dropdown state
-    const [isOpen, setIsOpen] = useState(false);
-    const [searchTerm, setSearchTerm] = useState('');
-    const [focusedIndex, setFocusedIndex] = useState(0);
-    const dropdownRef = useRef<HTMLDivElement>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
-
     // Profile fields for viewing
     const [position, setPosition] = useState('');
     const [unit, setUnit] = useState('ICU');
     const [startDate, setStartDate] = useState('');
     const [isCivilServant, setIsCivilServant] = useState(false);
     const [employmentType, setEmploymentType] = useState('ไม่ระบุ');
-
-    useEffect(() => {
-        function handleClickOutside(event: MouseEvent) {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        }
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-        };
-    }, []);
 
     useEffect(() => {
         fetchPersonnel();
@@ -59,7 +41,6 @@ export default function EmploymentInfo({ currentUser, currentPersonnel }: Employ
                 if (storedStaffId === 'none') {
                     // Explicitly cleared
                     setSelectedStaffId('');
-                    setSearchTerm('');
                     setPosition('');
                     setUnit('');
                     setStartDate('');
@@ -69,11 +50,9 @@ export default function EmploymentInfo({ currentUser, currentPersonnel }: Employ
                     const storedStaff = storedStaffId ? filtered.find((p: any) => p.staffId === storedStaffId) : null;
                     if (storedStaff) {
                         loadStaffProfile(storedStaff);
-                        setSearchTerm(storedStaff.fullname);
                     } else {
                         // Prefill with first staff member
                         loadStaffProfile(filtered[0]);
-                        setSearchTerm(filtered[0].fullname);
                     }
                 }
             }
@@ -95,25 +74,7 @@ export default function EmploymentInfo({ currentUser, currentPersonnel }: Employ
 
     const handleSelectStaff = (staff: any) => {
         loadStaffProfile(staff);
-        setSearchTerm(staff.fullname);
-        setIsOpen(false);
         sessionStorage.setItem('selectedStaffId', staff.staffId);
-    };
-
-    const getFilteredPersonnel = () => {
-        return personnel.filter(p =>
-            (p.fullname || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (p.nickname || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (p.staffId || '').toLowerCase().includes(searchTerm.toLowerCase())
-        );
-    };
-
-    const handleStaffChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        const sId = e.target.value;
-        const staff = personnel.find(p => p.staffId === sId);
-        if (staff) {
-            loadStaffProfile(staff);
-        }
     };
 
     const calculateTenure = (dateStr: string) => {
@@ -144,7 +105,6 @@ export default function EmploymentInfo({ currentUser, currentPersonnel }: Employ
 
     const currentStaff = personnel.find(p => p.staffId === selectedStaffId);
     const tenure = currentStaff ? calculateTenure(startDate) : null;
-    const unitTenure = currentStaff && unit ? tenure : { text: 'ไม่ได้ระบุแผนก' };
 
     return (
         <div className="bg-white rounded-3xl p-6 shadow-xs border border-gray-100 relative">
@@ -170,94 +130,24 @@ export default function EmploymentInfo({ currentUser, currentPersonnel }: Employ
                 <div className="bg-gray-50/50 p-5 rounded-2xl border border-gray-100 flex flex-col gap-4">
                     <h3 className="text-sm font-bold text-gray-700 font-sans">🔎 เลือกบุคลากรพยาบาล</h3>
 
-                    <div className="relative font-sans" ref={dropdownRef}>
-                        <div className="relative">
-                            <input
-                                ref={inputRef}
-                                type="text"
-                                value={isOpen ? searchTerm : (personnel.find(p => p.staffId === selectedStaffId)?.fullname || '')}
-                                onChange={(e) => {
-                                    setSearchTerm(e.target.value);
-                                    setFocusedIndex(0);
-                                }}
-                                onFocus={(e) => {
-                                    setSearchTerm(personnel.find(p => p.staffId === selectedStaffId)?.fullname || '');
-                                    setIsOpen(true);
-                                    setFocusedIndex(0);
-                                    setTimeout(() => {
-                                        e.target.select();
-                                    }, 50);
-                                }}
-                                onKeyDown={(e) => {
-                                    const filtered = getFilteredPersonnel();
-                                    if (e.key === 'ArrowDown') {
-                                        e.preventDefault();
-                                        setFocusedIndex(prev => Math.min(prev + 1, filtered.length - 1));
-                                    } else if (e.key === 'ArrowUp') {
-                                        e.preventDefault();
-                                        setFocusedIndex(prev => Math.max(prev - 1, 0));
-                                    } else if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        if (filtered[focusedIndex]) {
-                                            handleSelectStaff(filtered[focusedIndex]);
-                                        }
-                                    } else if (e.key === 'Escape') {
-                                        setIsOpen(false);
-                                    }
-                                }}
-                                placeholder="พิมพ์เพื่อค้นหาชื่อพยาบาล..."
-                                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-sans bg-white focus:border-brand focus:outline-none transition-all pr-12"
-                            />
-                            {Boolean(isOpen ? searchTerm : selectedStaffId) && (
-                                <button
-                                    type="button"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        setSearchTerm('');
-                                        setSelectedStaffId('');
-                                        setPosition('');
-                                        setUnit('');
-                                        setStartDate('');
-                                        setIsCivilServant(false);
-                                        setEmploymentType('');
-                                        setFocusedIndex(0);
-                                        setIsOpen(false);
-                                        sessionStorage.setItem('selectedStaffId', 'none');
-                                    }}
-                                    className="absolute right-9 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-650 text-xs px-1 cursor-pointer font-bold animate-fadeIn"
-                                >
-                                    ✕
-                                </button>
-                            )}
-                            <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400 text-xs">
-                                🔍
-                            </div>
-                        </div>
+                    <SearchableStaffSelect
+                        personnel={personnel}
+                        selectedStaffId={selectedStaffId}
+                        onSelectStaff={handleSelectStaff}
+                        onClearSelection={() => {
+                            setSelectedStaffId('');
+                            setPosition('');
+                            setUnit('');
+                            setStartDate('');
+                            setIsCivilServant(false);
+                            setEmploymentType('');
+                            sessionStorage.setItem('selectedStaffId', 'none');
+                        }}
+                        placeholder="พิมพ์เพื่อค้นหาชื่อพยาบาล..."
+                        inputClassName="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-sans bg-white focus:border-brand focus:outline-none transition-all pr-12"
+                        dropdownClassName="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-50 py-1 font-sans"
+                    />
 
-                        {isOpen && (
-                            <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-50 py-1 font-sans">
-                                {getFilteredPersonnel().length === 0 ? (
-                                    <div className="px-4 py-2.5 text-xs text-gray-400">ไม่พบรายชื่อบุคลากร</div>
-                                ) : (
-                                    getFilteredPersonnel().map((p, idx) => (
-                                        <button
-                                            key={p.id}
-                                            type="button"
-                                            onClick={() => handleSelectStaff(p)}
-                                            onMouseEnter={() => setFocusedIndex(idx)}
-                                            className={`w-full text-left px-4 py-2 text-xs hover:bg-brand/5 hover:text-brand font-semibold transition-colors flex items-center justify-between border-l-2 ${idx === focusedIndex ? 'bg-teal-50/50 border-brand text-brand' : 'border-transparent text-gray-700'}`}
-                                        >
-                                            <span>
-                                                {p.fullname}
-                                                {p.nickname ? <span className="text-gray-400 font-medium ml-1.5">({p.nickname})</span> : ''}
-                                            </span>
-                                            <span className="text-[10px] text-gray-400 font-mono font-normal">ID: {p.staffId}</span>
-                                        </button>
-                                    ))
-                                )}
-                            </div>
-                        )}
-                    </div>
 
                     {currentStaff && (
                         <div className="mt-4 border-t border-gray-200 pt-4 flex flex-col items-center text-center">
