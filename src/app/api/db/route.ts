@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { executeDbServer } from '@/lib/db-server';
+import { executeDbServer, verifyActorSession } from '@/lib/db-server';
 
 export async function POST(request: Request) {
     try {
@@ -11,6 +11,18 @@ export async function POST(request: Request) {
         }
 
         const actor = request.headers.get('x-system-actor') || 'system';
+        const token = request.headers.get('x-system-token') || '';
+
+        // Exclude authentication and OTP validation queries from session token checks
+        const isLoginAction = table === 'users' && (action === 'findUnique' || action === 'verifyOTP');
+        if (!isLoginAction) {
+            const isValid = await verifyActorSession(actor, token);
+            if (!isValid) {
+                console.warn(`[Security] Unauthorized access attempt: actor="${actor}" table="${table}" action="${action}"`);
+                return new NextResponse('Unauthorized session. Please login again.', { status: 401 });
+            }
+        }
+
         const result = await executeDbServer(table, action, params, actor);
         return NextResponse.json(result);
     } catch (e: any) {
@@ -18,3 +30,4 @@ export async function POST(request: Request) {
         return new NextResponse(e.message || 'Error executing database query', { status: 500 });
     }
 }
+

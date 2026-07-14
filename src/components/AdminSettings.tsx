@@ -3,12 +3,20 @@ import { dbClient } from '@/lib/db-client';
 import { showToast } from './Toast';
 import Pagination from './Pagination';
 import { usePagination } from '@/hooks/usePagination';
+import SweetConfirm from './SweetAlert';
 
 export default function AdminSettings() {
     const [licenseTypes, setLicenseTypes] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [saveLoading, setSaveLoading] = useState(false);
     const [activeTab, setActiveTab] = useState<'licenses' | 'trainings' | 'system' | 'info' | 'logs'>('licenses');
+
+    // Delete Confirmation Modals States
+    const [confirmOpen, setConfirmOpen] = useState(false);
+    const [licenseTypeIdToDelete, setLicenseTypeIdToDelete] = useState<number | null>(null);
+
+    const [trainingConfirmOpen, setTrainingConfirmOpen] = useState(false);
+    const [trainingTypeIdToDelete, setTrainingTypeIdToDelete] = useState<number | null>(null);
 
     // CRUD state for license types
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -30,6 +38,8 @@ export default function AdminSettings() {
     const [sessionTimeout, setSessionTimeout] = useState('30 นาที');
     const [maintenanceMode, setMaintenanceMode] = useState(false);
     const [maintenanceMessage, setMaintenanceMessage] = useState('ระบบกำลังปรับปรุงระบบชั่วคราว ขออภัยในความไม่สะดวก');
+    const [warningThresholdDays, setWarningThresholdDays] = useState('30');
+    const [enable2FA, setEnable2FA] = useState(false);
 
     // System Logs state
     const [systemLogs, setSystemLogs] = useState<any[]>([]);
@@ -73,12 +83,17 @@ export default function AdminSettings() {
                 const timeoutObj = settings.find((s: any) => s.key === 'sessionTimeout');
                 const maintModeObj = settings.find((s: any) => s.key === 'maintenanceMode');
                 const maintMsgObj = settings.find((s: any) => s.key === 'maintenanceMessage');
+                const thresholdObj = settings.find((s: any) => s.key === 'warningThresholdDays');
+                const twoFactorObj = settings.find((s: any) => s.key === 'enable2FA');
 
                 if (appNameObj) setAppName(appNameObj.value);
                 if (freezeTimeObj) setDefaultFreezeTime(freezeTimeObj.value);
                 if (timeoutObj) setSessionTimeout(timeoutObj.value);
                 if (maintModeObj) setMaintenanceMode(maintModeObj.value === 'true');
                 if (maintMsgObj) setMaintenanceMessage(maintMsgObj.value);
+                if (thresholdObj) setWarningThresholdDays(thresholdObj.value);
+                if (twoFactorObj) setEnable2FA(twoFactorObj.value === 'true');
+
             }
         } catch (e) {
             console.error('Failed to load system settings', e);
@@ -190,15 +205,22 @@ export default function AdminSettings() {
         }
     };
 
-    const handleDeleteTraining = async (id: number) => {
-        if (!confirm('ยืนยันที่จะลบประเภทการฝึกอบรมนี้ใช่หรือไม่? การลบนี้อาจส่งผลต่อการแมปของประวัติการอบรม')) return;
+    const handleDeleteTraining = (id: number) => {
+        setTrainingTypeIdToDelete(id);
+        setTrainingConfirmOpen(true);
+    };
 
+    const confirmDeleteTrainingType = async () => {
+        if (!trainingTypeIdToDelete) return;
+        setTrainingConfirmOpen(false);
         try {
-            await dbClient.trainingTypes.delete(id);
+            await dbClient.trainingTypes.delete(trainingTypeIdToDelete);
             showToast('ลบประเภทการฝึกอบรมเรียบร้อย', 'success');
             await fetchTrainingTypes();
         } catch (e) {
             showToast('ลบข้อมูลไม่สำเร็จ', 'error');
+        } finally {
+            setTrainingTypeIdToDelete(null);
         }
     };
 
@@ -280,15 +302,22 @@ export default function AdminSettings() {
         }
     };
 
-    const handleDelete = async (id: number) => {
-        if (!confirm('ยืนยันที่จะลบประเภทใบอนุญาตนี้ใช่หรือไม่? การลบนี้อาจส่งผลต่อการจับคู่หน้าจอใบประกอบวิชาชีพ')) return;
+    const handleDelete = (id: number) => {
+        setLicenseTypeIdToDelete(id);
+        setConfirmOpen(true);
+    };
 
+    const confirmDeleteLicenseType = async () => {
+        if (!licenseTypeIdToDelete) return;
+        setConfirmOpen(false);
         try {
-            await dbClient.licenseTypes.delete(id);
+            await dbClient.licenseTypes.delete(licenseTypeIdToDelete);
             showToast('ลบประเภทใบอนุญาตเรียบร้อย', 'success');
             await fetchLicenseTypes();
         } catch (e) {
             showToast('ลบข้อมูลไม่สำเร็จ', 'error');
+        } finally {
+            setLicenseTypeIdToDelete(null);
         }
     };
 
@@ -301,7 +330,10 @@ export default function AdminSettings() {
             await dbClient.systemSettings.set('sessionTimeout', sessionTimeout);
             await dbClient.systemSettings.set('maintenanceMode', maintenanceMode ? 'true' : 'false');
             await dbClient.systemSettings.set('maintenanceMessage', maintenanceMessage);
+            await dbClient.systemSettings.set('warningThresholdDays', warningThresholdDays);
+            await dbClient.systemSettings.set('enable2FA', enable2FA ? 'true' : 'false');
             showToast('บันทึกการตั้งค่าระบบเรียบร้อย', 'success');
+
         } catch (err) {
             console.error(err);
             showToast('เกิดข้อผิดพลาดในการบันทึกการตั้งค่า', 'error');
@@ -584,6 +616,50 @@ export default function AdminSettings() {
                                 <option value="8 ชั่วโมง">8 ชั่วโมง</option>
                             </select>
                         </div>
+
+                        <div className="space-y-1.5">
+                            <label className="block text-sm font-semibold text-gray-700 font-sans">
+                                ช่วงเวลาแจ้งเตือนล่วงก่อนใบประกอบวิชาชีพสิ้นอายุหน่วยงาน (Warning Threshold Days) *
+                            </label>
+                            <input
+                                type="number"
+                                required
+                                min={1}
+                                max={365}
+                                value={warningThresholdDays}
+                                onChange={(e) => setWarningThresholdDays(e.target.value)}
+                                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-brand text-sm focus:outline-none focus:ring-4 focus:ring-teal-50"
+                                placeholder="เช่น 30"
+                            />
+                            <p className="text-xs text-gray-400 font-sans">
+                                จำนวนวันที่ต้องการส่งคำแจ้งเตือนล่วงหน้าทางข้อความ Telegram (เช่น 30 วันก่อนหมดสัญญาใบประกอบวิชาชีพ)
+                            </p>
+                        </div>
+
+                        {/* 2FA Option */}
+                        <div className="border-t border-gray-100 pt-5 space-y-4">
+                            <h4 className="text-sm font-bold text-gray-800 font-sans flex items-center gap-1.5">
+                                🔑 ระบบยืนยันตัวตนสองขั้นตอน (Two-Factor Authentication - 2FA)
+                            </h4>
+                            <div className="flex items-center justify-between bg-slate-50/50 p-4 border border-slate-100 rounded-2xl">
+                                <div className="space-y-0.5">
+                                    <span className="text-sm font-semibold text-gray-700 font-sans">เปิดปิดการใช้งาน Telegram OTP 2FA</span>
+                                    <p className="text-xs text-gray-400 font-sans font-medium text-slate-400">
+                                        เมื่อเปิดใช้งาน ผู้ใช้จะต้องยืนยันตัวตนด้วยรหัสสุ่ม 6 หลักผ่านบัญชี Telegram ที่ลงทะเบียนไว้ก่อนเข้าสู่ระบบ
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setEnable2FA(!enable2FA)}
+                                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${enable2FA ? 'bg-brand' : 'bg-gray-200'}`}
+                                >
+                                    <span
+                                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${enable2FA ? 'translate-x-5' : 'translate-x-0'}`}
+                                    />
+                                </button>
+                            </div>
+                        </div>
+
 
                         {/* Maintenance Mode Section */}
                         <div className="border-t border-gray-100 pt-5 space-y-4">
@@ -968,6 +1044,30 @@ export default function AdminSettings() {
                     </div>
                 </div>
             )}
+
+            {/* License Type Deletion confirmation modal */}
+            <SweetConfirm
+                isOpen={confirmOpen}
+                title="ยืนยันการลบประเภทใบอนุญาต"
+                message="ยืนยันที่จะลบประเภทใบอนุญาตนี้ใช่หรือไม่? การลบนี้อาจส่งผลต่อการจับคู่หน้าจอใบประกอบวิชาชีพ"
+                onConfirm={confirmDeleteLicenseType}
+                onCancel={() => {
+                    setConfirmOpen(false);
+                    setLicenseTypeIdToDelete(null);
+                }}
+            />
+
+            {/* Training Type Deletion confirmation modal */}
+            <SweetConfirm
+                isOpen={trainingConfirmOpen}
+                title="ยืนยันการลบประเภทสัมมนา/อบรม"
+                message="ยืนยันที่จะลบประเภทการฝึกอบรมนี้ใช่หรือไม่? การลบนี้อาจส่งผลต่อการแมปของประวัติการอบรม"
+                onConfirm={confirmDeleteTrainingType}
+                onCancel={() => {
+                    setTrainingConfirmOpen(false);
+                    setTrainingTypeIdToDelete(null);
+                }}
+            />
         </div>
     );
 }

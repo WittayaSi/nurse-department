@@ -7,19 +7,37 @@ import { showToast } from './Toast';
 import { usePagination } from '@/hooks/usePagination';
 import SearchableStaffSelect from './SearchableStaffSelect';
 import TrainingFormModal from './TrainingFormModal';
+import { TableSkeleton } from './Skeleton';
 
+/**
+ * TrainingsViewProps
+ * Configuration parameters for the TrainingsView component page view.
+ */
 interface TrainingsViewProps {
+    /** Session account info of logged-in user / สถานะบัญชีล็อกอินปัจจุบัน */
     currentUser: any;
+    /** Connected profile record for checking organizational unit/ward / ประวัติพยาบาลที่เชื่อมเพื่อตรวจสอบตึก */
     currentPersonnel: any;
 }
 
+/**
+ * TrainingsView
+ * Dashboard view module to display, search, add, edit, and delete training activities.
+ * Also supports exporting training logs to Excel files via the xlsx library.
+ * 
+ * หน้าต่างสำหรับตรวจสอบและจัดการประวัติการอบรมเก็บชั่วโมงพัฒนาวิชาชีพ CNEU และชั่วโมงการอบรมสะสมของพยาบาลในตึก
+ */
 export default function TrainingsView({ currentUser, currentPersonnel }: TrainingsViewProps) {
+    // Array backing matching training log entries / รายการเกียรติบัตรการอบรมสะสมชั่วโมงที่ดึงมาแสดงตามสิทธิ์
     const [trainings, setTrainings] = useState<any[]>([]);
+    // Visible personnel under ward / รายชื่อพยาบาลที่ผู้ใช้งานสิทธิ์มีสิทธิ์ตรวจประเมิน
     const [personnel, setPersonnel] = useState<any[]>([]);
+    // Query loading spinner indicator state / สถานะวงกลมหมุนตอนเรียกสืบค้นข้อมูล
     const [loading, setLoading] = useState(false);
 
-    // Selector for admin/head
+    // Selector for admin/head to target a nurse / รหัสพนักงานที่แอดมินเลือกคัดกรองตรวจดูประวัติ
     const [selectedStaffId, setSelectedStaffId] = useState('');
+
 
     // URL Query Pagination Hook
     const { currentPage, itemsPerPage, setCurrentPage, setItemsPerPage, resetPage } = usePagination(5);
@@ -196,7 +214,7 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
 
     return (
         <div className="bg-white rounded-3xl p-6 shadow-xs border border-gray-100 relative flex flex-col h-full overflow-hidden">
-            {loading && (
+            {loading && !selectedStaffId && (
                 <div className="absolute inset-0 bg-white/60 backdrop-blur-xs rounded-3xl z-40 flex items-center justify-center">
                     <div className="w-12 h-12 border-4 border-brand border-t-transparent rounded-full animate-spin"></div>
                 </div>
@@ -271,7 +289,13 @@ export default function TrainingsView({ currentUser, currentPersonnel }: Trainin
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50">
-                        {!selectedStaffId && isAdminOrHead ? (
+                        {loading && selectedStaffId ? (
+                            <tr>
+                                <td colSpan={9} className="py-6 px-4">
+                                    <TableSkeleton rows={4} cols={9} />
+                                </td>
+                            </tr>
+                        ) : !selectedStaffId && isAdminOrHead ? (
                             <tr>
                                 <td colSpan={9} className="py-10 text-center text-gray-400 font-semibold font-sans">
                                     🔍 กรุณาเลือกบุคลากรเพื่อแสดงข้อมูลการฝึกอบรม

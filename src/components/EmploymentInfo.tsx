@@ -2,15 +2,32 @@ import React, { useEffect, useState } from 'react';
 import { dbClient } from '@/lib/db-client';
 import SearchableStaffSelect from './SearchableStaffSelect';
 
+/**
+ * EmploymentInfoProps
+ * Interface config properties passed to the EmploymentInfo component.
+ */
 interface EmploymentInfoProps {
+    /** Session storage parameters of current logged-in user / สิทธิ์ผู้ใช้งานที่ทำการเข้าระบบปัจจุบัน */
     currentUser: any;
+    /** Profile info metadata linking user to physical nurse / รายละเอียดสารสนเทศบุคลากรผู้ใช้งาน */
     currentPersonnel: any;
 }
 
+/**
+ * EmploymentInfo
+ * View layout component hosting job detail profiles, start dates, tenure calculations
+ * and ward placements. Integrates the automated SearchableStaffSelect dropdown list.
+ * 
+ * ส่วนวิเคราะห์ข้อมูลและแสดงแฟ้มตรวจสอบประวัติการจ้างงาน ตำแหน่ง และสังกัดตึกของบุคลากรกลุ่มการพยาบาล
+ */
 export default function EmploymentInfo({ currentUser, currentPersonnel }: EmploymentInfoProps) {
+    // Array storing list of visible nurses / รายการพยาบาลที่ผู้ใช้มีสิทธิ์สืบค้นและมองเห็น
     const [personnel, setPersonnel] = useState<any[]>([]);
+    // Loading overlay status controller / แสดงการหมุนโหลดข้อมูลขณะเรียกคิวรี
     const [loading, setLoading] = useState(false);
+    // Selected employee ID / คีย์ระบุตัวพนักงานที่เลือกดูประวัติอยู่
     const [selectedStaffId, setSelectedStaffId] = useState('');
+
 
     // Profile fields for viewing
     const [position, setPosition] = useState('');

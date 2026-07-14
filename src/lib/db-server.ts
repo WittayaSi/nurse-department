@@ -3,22 +3,48 @@ import mysql from 'mysql2/promise';
 import * as schema from '../db/schema';
 import { eq, and, inArray, desc } from 'drizzle-orm';
 import crypto from 'crypto';
+import { sendTelegramMessage } from './telegram';
 
 let poolHosoffice: mysql.Pool | null = null;
 let poolApp: mysql.Pool | null = null;
 
-function getDbHosoffice() {
+const SESSION_SECRET = process.env.SESSION_SECRET || 'nurse-dept-fallback-key';
+
+/**
+ * generateSessionToken
+ * Creates a cryptographically signed HMAC token for the logged-in user.
+ */
+export function generateSessionToken(username: string, role: string): string {
+    const timestamp = Date.now();
+    const data = `${username}:${role}:${timestamp}`;
+    const hmac = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('hex');
+    return `${data}.${hmac}`;
+}
+
+export function getDbHosoffice() {
     if (!poolHosoffice) {
         const uri = process.env.DATABASE_URL_HOSOFFICE || 'mysql://root:password@127.0.0.1:3306/hosoffice';
-        poolHosoffice = mysql.createPool({ uri });
+        poolHosoffice = mysql.createPool({
+            uri,
+            connectionLimit: 10,
+            waitForConnections: true,
+            queueLimit: 0,
+            enableKeepAlive: true,
+        });
     }
     return drizzle(poolHosoffice, { mode: 'default', schema });
 }
 
-function getDbApp() {
+export function getDbApp() {
     if (!poolApp) {
         const uri = process.env.DATABASE_URL_APP || 'mysql://root:password@127.0.0.1:3306/app';
-        poolApp = mysql.createPool({ uri });
+        poolApp = mysql.createPool({
+            uri,
+            connectionLimit: 10,
+            waitForConnections: true,
+            queueLimit: 0,
+            enableKeepAlive: true,
+        });
     }
     return drizzle(poolApp, { mode: 'default', schema });
 }
@@ -126,6 +152,123 @@ async function checkIsAdmin(dbHos: any, actor: string): Promise<boolean> {
     return !!(actorRow && (actorRow.userType === 'SUPER' || actorRow.userType === 'ADMIN'));
 }
 
+/**
+ * verifyActorSession
+ * Verification helper targeting API requests. Compares the supplied password hash
+ * token header parameter against the official stored credentials in database to enforce validity.
+ * 
+ * ฟังก์ชันสำหรับตรวจสอบความปลอดภัยช่วงเซสชันเปรียบเทียบโทเค็นรหัสผ่านของผู้เข้าใช้กับฐานข้อมูลตรง
+ */
+export async function verifyActorSession(actor: string, token: string): Promise<boolean> {
+    if (!actor || !token || actor === 'system') return false;
+    try {
+        const parts = token.split('.');
+        if (parts.length === 2) {
+            // HMAC token validation path
+            const [data, signature] = parts;
+            const expectedSignature = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('hex');
+            if (expectedSignature !== signature) {
+                console.warn(`[Security] Session token signature mismatch for actor="${actor}"`);
+                return false;
+            }
+
+            const [username, role, timestampStr] = data.split(':');
+            if (username !== actor) {
+                console.warn(`[Security] Session token actor mismatch for actor="${actor}"`);
+                return false;
+            }
+
+            // Database status check to enforce user is still active (hrStatusId = 01)
+            const dbHos = getDbHosoffice();
+            const rows = await dbHos.select({ hrStatusId: schema.hrPerson.hrStatusId }).from(schema.hrPerson)
+                .where(eq(schema.hrPerson.hrUsername, actor));
+            const row = rows[0];
+            if (!row || row.hrStatusId !== '01') {
+                console.warn(`[Security] Session check failed: user "${actor}" not found or inactive`);
+                return false;
+            }
+
+            return true;
+        } else {
+            // Legacy MD5 fallback validation path
+            const dbHos = getDbHosoffice();
+            const rows = await dbHos.select({ hrPassword: schema.hrPerson.hrPassword, hrStatusId: schema.hrPerson.hrStatusId }).from(schema.hrPerson)
+                .where(eq(schema.hrPerson.hrUsername, actor));
+            const row = rows[0];
+            if (!row || row.hrStatusId !== '01' || !row.hrPassword) return false;
+
+            return row.hrPassword.toLowerCase() === token.toLowerCase();
+        }
+    } catch (e: any) {
+        console.error('[Security] Session verification error:', e.message);
+        return false;
+    }
+}
+
+/**
+ * getActorPrivileges
+ * Helper function to retrieve security role and sub-department context for an actor.
+ */
+async function getActorPrivileges(dbHos: any, actor: string) {
+    if (!actor || actor === 'system') {
+        return { isSystem: true, isAdmin: false, isHead: false, isDepHead: false, id: null, subDepId: null };
+    }
+    const actorRows = await dbHos.select().from(schema.hrPerson)
+        .where(eq(schema.hrPerson.hrUsername, actor));
+    const actorRow = actorRows[0];
+    if (!actorRow) {
+        return { isSystem: false, isAdmin: false, isHead: false, isDepHead: false, id: null, subDepId: null };
+    }
+
+    const isAdmin = actorRow.userType === 'SUPER' || actorRow.userType === 'ADMIN';
+    if (isAdmin) {
+        return { isSystem: false, isAdmin: true, isHead: false, isDepHead: false, id: actorRow.id, subDepId: actorRow.hrDepartmentSubId };
+    }
+
+    const subDeps = await dbHos.select().from(schema.hrDepartmentSub);
+    const deps = await dbHos.select().from(schema.hrDepartment);
+    const isDepHead = deps.some((d: any) => String(d.leaderHrId) === String(actorRow.id) && d.id === '01');
+    const isHead = isDepHead ||
+        subDeps.some((d: any) => String(d.leaderHrId) === String(actorRow.id)) ||
+        actorRow.positionInWork?.includes('หัวหน้า') ||
+        actorRow.posi?.includes('หัวหน้า');
+
+    return {
+        isSystem: false,
+        isAdmin: false,
+        isHead,
+        isDepHead,
+        id: actorRow.id,
+        subDepId: actorRow.hrDepartmentSubId
+    };
+}
+
+/**
+ * checkSecurityAuth
+ * Verifies if the request actor has permission to read/write records for targetStaffId (IDOR validation).
+ */
+async function checkSecurityAuth(dbHos: any, actor: string, targetStaffId: string | number | null): Promise<boolean> {
+    const privs = await getActorPrivileges(dbHos, actor);
+    if (privs.isSystem || privs.isAdmin || privs.isDepHead) return true;
+    if (!privs.id) return false;
+
+    if (!targetStaffId) return true;
+
+    const targetIdNum = Number(targetStaffId);
+    if (isNaN(targetIdNum)) return false;
+
+    if (privs.isHead) {
+        if (targetIdNum === privs.id) return true;
+        const targetRows = await dbHos.select().from(schema.hrPerson)
+            .where(eq(schema.hrPerson.id, targetIdNum));
+        const targetRow = targetRows[0];
+        return targetRow?.hrDepartmentSubId === privs.subDepId;
+    }
+
+    // Nurse
+    return targetIdNum === privs.id;
+}
+
 export async function executeDbServer(table: string, action: string, params: any[], actor: string = 'system') {
     const dbHos = getDbHosoffice();
     const dbAp = getDbApp();
@@ -160,7 +303,8 @@ export async function executeDbServer(table: string, action: string, params: any
                     password: row.hrPassword || '',
                     role: role,
                     fullname: `${row.hrFname || ''} ${row.hrLname || ''}`.trim(),
-                    isDepHead: isDepHead
+                    isDepHead: isDepHead,
+                    hasTelegram: !!(row.telegramBotToken && row.telegramChatId)
                 };
             });
         }
@@ -200,17 +344,129 @@ export async function executeDbServer(table: string, action: string, params: any
             if (row.userType === 'SUPER' || row.userType === 'ADMIN') role = 'admin';
             else if (isDepHead || subDeps.some(d => String(d.leaderHrId) === String(row.id)) || row.positionInWork?.includes('หัวหน้า') || row.posi?.includes('หัวหน้า')) role = 'head';
 
+            // Check if global 2FA is enabled
+            let enable2FA = false;
+            try {
+                const setting = await dbAp.select()
+                    .from(schema.systemSettings)
+                    .where(eq(schema.systemSettings.key, 'enable2FA'));
+                if (setting[0] && setting[0].value === 'true') {
+                    enable2FA = true;
+                }
+            } catch (err) {
+                console.error('[2FA Config Load Error]', err);
+            }
+
+            if (enable2FA) {
+                const hasTelegram = !!(row.telegramBotToken && row.telegramChatId);
+                if (!hasTelegram) {
+                    await writeLog(username, 'LOGIN_FAILED_2FA', 'users', String(row.id), 'เข้าสู่ระบบล้มเหลว: จำเป็นต้องตั้งค่า Telegram 2FA ก่อนเข้าใช้งาน');
+                    return {
+                        status: 'REQUIRES_2FA_SETUP',
+                        message: 'ชื่อบัญชีของคุณถูกเปิดใช้งานระบบยืนยันตัวตนสองขั้นตอน (2FA) แต่พบบัญชียังไม่ได้ลงทะเบียนเข้ากับระบบบอต Telegram ในทะเบียนประวัติบุคลากร กรุณาติดต่อผู้ดูแลระบบเพื่อแจ้งลงทะเบียน Telegram ให้เปิดการทำงาน'
+                    };
+                }
+
+                // Generates random 6-digit OTP
+                const otp = String(Math.floor(100000 + Math.random() * 900000));
+                const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes expiration
+
+                // Save to login_otps table
+                await dbAp.insert(schema.loginOtps).values({
+                    username: row.hrUsername || '',
+                    otpCode: otp,
+                    expiresAt: expiresAt
+                });
+
+                // Send Telegram OTP Message
+                const botToken = row.telegramBotToken!;
+                const chatId = row.telegramChatId!;
+                const msg = `⚡ <b>รหัสความปลอดภัยเข้าสู่ระบบ (2FA OTP)</b>\n\nรหัส OTP สำหรับเข้าใช้งานระบบแผนกพยาบาลของคุณคือ: <code>${otp}</code>\n\n<i>รหัสนี้มีอายุใช้งาน 5 นาที กรุณาอย่าส่งต่อข้อมูลนี้ให้ผู้อื่น</i>`;
+
+                const sent = await sendTelegramMessage(botToken, chatId, msg);
+                if (!sent) {
+                    console.error('[2FA OTP Dispatch failed] to chat user:', row.hrUsername);
+                }
+
+                await writeLog(username, '2FA_OTP_SENT', 'users', String(row.id), 'ส่งรหัสยืนยัน OTP ไปยังบัญชี Telegram ของผู้ใช้เรียบร้อย');
+
+                return {
+                    status: 'REQUIRES_2FA',
+                    username: row.hrUsername || ''
+                };
+            }
+
+            const sessionToken = generateSessionToken(row.hrUsername || '', role);
             await writeLog(username, 'LOGIN_SUCCESS', 'users', String(row.id), `เข้าสู่ระบบสำเร็จ (สิทธิ์: ${role === 'admin' ? 'ผู้ดูแลระบบ' : role === 'head' ? (isDepHead ? 'หัวหน้ากลุ่มงานการพยาบาล' : 'หัวหน้าตึก') : 'พยาบาลทั่วไป'})`);
 
             return {
+                status: 'SUCCESS',
                 id: row.id,
                 username: row.hrUsername || '',
-                password: row.hrPassword || '',
+                password: sessionToken,
                 role: role,
                 fullname: `${row.hrFname || ''} ${row.hrLname || ''}`.trim(),
                 isDepHead: isDepHead
             };
         }
+        if (action === 'verifyOTP') {
+            const [username, otpCode] = params;
+
+            // Query current active OTPs for the username
+            const otps = await dbAp.select()
+                .from(schema.loginOtps)
+                .where(eq(schema.loginOtps.username, username))
+                .orderBy(desc(schema.loginOtps.id));
+
+            const matchedOtp = otps.find(o => o.otpCode === otpCode);
+            if (!matchedOtp) {
+                await writeLog(username, '2FA_VERIFY_FAILED', 'users', null, 'ยืนยัน OTP ล้มเหลว: รหัสผ่านยืนยันไม่ถูกต้อง');
+                return { status: 'INVALID_OTP', message: 'รหัส OTP ไม่ถูกต้อง' };
+            }
+
+            // Check expiration
+            if (new Date() > new Date(matchedOtp.expiresAt)) {
+                await writeLog(username, '2FA_VERIFY_FAILED', 'users', null, 'ยืนยัน OTP ล้มเหลว: รหัสยืนยันหมดอายุ');
+                return { status: 'EXPIRED_OTP', message: 'รหัส OTP หมดอายุการใช้งานแล้ว' };
+            }
+
+            // Cleanup OTP records for this user (Delete multiple sessions if any)
+            await dbAp.delete(schema.loginOtps).where(eq(schema.loginOtps.username, username));
+
+            // Fetch user info to perform standard session token generation
+            const rows = await dbHos.select().from(schema.hrPerson)
+                .where(and(
+                    eq(schema.hrPerson.hrUsername, username),
+                    eq(schema.hrPerson.hrStatusId, '01')
+                ));
+            const row = rows[0];
+            if (!row) {
+                return { status: 'ERROR', message: 'ไม่พบผู้ใช้งานตามชื่อดังกล่าว' };
+            }
+
+            const subDeps = await dbHos.select().from(schema.hrDepartmentSub);
+            const deps = await dbHos.select().from(schema.hrDepartment);
+            const isDepHead = deps.some(d => String(d.leaderHrId) === String(row.id) && d.id === '01');
+
+            let role = 'nurse';
+            if (row.userType === 'SUPER' || row.userType === 'ADMIN') role = 'admin';
+            else if (isDepHead || subDeps.some(d => String(d.leaderHrId) === String(row.id)) || row.positionInWork?.includes('หัวหน้า') || row.posi?.includes('หัวหน้า')) role = 'head';
+
+            const sessionToken = generateSessionToken(row.hrUsername || '', role);
+
+            await writeLog(username, 'LOGIN_SUCCESS_2FA', 'users', String(row.id), `เข้าสู่ระบบสำเร็จผ่าน 2FA OTP (สิทธิ์: ${role === 'admin' ? 'ผู้ดูแลระบบ' : role === 'head' ? (isDepHead ? 'หัวหน้ากลุ่มงานการพยาบาล' : 'หัวหน้าตึก') : 'พยาบาลทั่วไป'})`);
+
+            return {
+                status: 'SUCCESS',
+                id: row.id,
+                username: row.hrUsername || '',
+                password: sessionToken,
+                role: role,
+                fullname: `${row.hrFname || ''} ${row.hrLname || ''}`.trim(),
+                isDepHead: isDepHead
+            };
+        }
+
         // Custom creation and updates not allowed directly on HR users table over UI
         if (action === 'create') {
             throw new Error('การสร้างผู้ใช้ใหม่ต้องดำเนินการผ่านระบบจัดการบุคคลกลาง');
@@ -225,19 +481,35 @@ export async function executeDbServer(table: string, action: string, params: any
 
     if (table === 'personnel') {
         if (action === 'findMany') {
-            const isAdmin = await checkIsAdmin(dbHos, actor);
-            // Find all active personnel (Bypass for Admin)
-            const baseRows = await dbHos.select().from(schema.hrPerson)
-                .where(isAdmin
-                    ? and(
+            const privs = await getActorPrivileges(dbHos, actor);
+            let baseRows = [];
+
+            if (privs.isSystem || privs.isAdmin) {
+                baseRows = await dbHos.select().from(schema.hrPerson)
+                    .where(and(
                         inArray(schema.hrPerson.hrDepartmentId, ['01', '18']),
                         eq(schema.hrPerson.hrStatusId, '01')
-                    )
-                    : and(
+                    ));
+            } else if (privs.isDepHead) {
+                baseRows = await dbHos.select().from(schema.hrPerson)
+                    .where(and(
                         eq(schema.hrPerson.hrDepartmentId, '01'),
                         eq(schema.hrPerson.hrStatusId, '01')
-                    )
-                );
+                    ));
+            } else if (privs.isHead) {
+                baseRows = await dbHos.select().from(schema.hrPerson)
+                    .where(and(
+                        eq(schema.hrPerson.hrDepartmentId, '01'),
+                        eq(schema.hrPerson.hrDepartmentSubId, privs.subDepId || 0),
+                        eq(schema.hrPerson.hrStatusId, '01')
+                    ));
+            } else {
+                baseRows = await dbHos.select().from(schema.hrPerson)
+                    .where(and(
+                        eq(schema.hrPerson.id, privs.id || 0),
+                        eq(schema.hrPerson.hrStatusId, '01')
+                    ));
+            }
 
             const appRows = await dbAp.select().from(schema.personnel);
 
@@ -279,6 +551,12 @@ export async function executeDbServer(table: string, action: string, params: any
             const targetId = Number(queryId); // staffId is mapped to String(ID), userId in session is ID (number)
 
             if (isNaN(targetId)) return null;
+
+            const authorized = await checkSecurityAuth(dbHos, actor, targetId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to retrieve personnel ID "${targetId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการเข้าถึงโปรไฟล์บุคลากรนี้');
+            }
 
             const baseRows = await dbHos.select().from(schema.hrPerson)
                 .where(eq(schema.hrPerson.id, targetId));
@@ -323,6 +601,13 @@ export async function executeDbServer(table: string, action: string, params: any
         }
         if (action === 'create') {
             const [data] = params;
+
+            const authorized = await checkSecurityAuth(dbHos, actor, data.userId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to create personnel for ID "${data.userId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการสร้างโปรไฟล์ของบุคลากรนี้');
+            }
+
             // Check if record already exists in app.personnel
             const existing = await dbAp.select().from(schema.personnel)
                 .where(eq(schema.personnel.userId, data.userId));
@@ -345,6 +630,12 @@ export async function executeDbServer(table: string, action: string, params: any
         if (action === 'update') {
             const [id, data] = params;
             const targetId = Number(id);
+
+            const authorized = await checkSecurityAuth(dbHos, actor, targetId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to update personnel ID "${targetId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการแก้ไขข้อมูลบุคลากรนี้');
+            }
 
             // Lookup base personnel to find base fields values
             const baseRows = await dbHos.select().from(schema.hrPerson)
@@ -411,10 +702,18 @@ export async function executeDbServer(table: string, action: string, params: any
         }
         if (action === 'delete') {
             const [id] = params;
+            const targetId = Number(id);
+
+            const authorized = await checkSecurityAuth(dbHos, actor, targetId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to delete personnel ID "${targetId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการลบประวัติบุคลากรนี้');
+            }
+
             let fullname = 'ไม่พบรายชื่อในระบบ';
             try {
                 const baseRows = await dbHos.select().from(schema.hrPerson)
-                    .where(eq(schema.hrPerson.id, Number(id)));
+                    .where(eq(schema.hrPerson.id, targetId));
                 if (baseRows[0]) {
                     fullname = `${baseRows[0].hrFname || ''} ${baseRows[0].hrLname || ''}`.trim();
                 }
@@ -422,15 +721,16 @@ export async function executeDbServer(table: string, action: string, params: any
                 console.error('Error fetching fullname for writeLog in personnel.delete', err);
             }
             await dbAp.delete(schema.personnel)
-                .where(eq(schema.personnel.userId, id));
-            await writeLog(actor, 'DELETE', 'personnel', String(id), `ลบประวัติสะสมรายละเอียดพยาบาลของ "${fullname}" (ID: ${id})`);
+                .where(eq(schema.personnel.userId, targetId));
+            await writeLog(actor, 'DELETE', 'personnel', String(targetId), `ลบประวัติสะสมรายละเอียดพยาบาลของ "${fullname}" (ID: ${targetId})`);
             return true;
         }
     }
 
     if (table === 'licenses') {
         if (action === 'findMany') {
-            return await dbAp.select({
+            const privs = await getActorPrivileges(dbHos, actor);
+            const rawLicenses = await dbAp.select({
                 id: schema.licenses.id,
                 staffId: schema.licenses.staffId,
                 licenseNo: schema.licenses.licenseNo,
@@ -442,9 +742,33 @@ export async function executeDbServer(table: string, action: string, params: any
             })
                 .from(schema.licenses)
                 .leftJoin(schema.licenseTypes, eq(schema.licenses.licenseTypeId, schema.licenseTypes.id));
+
+            if (privs.isSystem || privs.isAdmin) {
+                return rawLicenses;
+            }
+
+            let allowedPersonIds: string[] = [];
+            if (privs.isDepHead) {
+                const depP = await dbHos.select({ id: schema.hrPerson.id }).from(schema.hrPerson)
+                    .where(eq(schema.hrPerson.hrDepartmentId, '01'));
+                allowedPersonIds = depP.map((p: any) => String(p.id));
+            } else if (privs.isHead) {
+                const subP = await dbHos.select({ id: schema.hrPerson.id }).from(schema.hrPerson)
+                    .where(eq(schema.hrPerson.hrDepartmentSubId, privs.subDepId || 0));
+                allowedPersonIds = subP.map((p: any) => String(p.id));
+            } else if (privs.id) {
+                allowedPersonIds = [String(privs.id)];
+            }
+
+            return rawLicenses.filter(l => allowedPersonIds.includes(String(l.staffId)));
         }
         if (action === 'findByStaffId') {
             const [staffId] = params;
+            const authorized = await checkSecurityAuth(dbHos, actor, staffId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to retrieve licenses for staffId "${staffId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการเข้าถึงข้อมูลใบประกอบวิชาชีพนี้');
+            }
             return await dbAp.select({
                 id: schema.licenses.id,
                 staffId: schema.licenses.staffId,
@@ -473,11 +797,11 @@ export async function executeDbServer(table: string, action: string, params: any
                 .from(schema.licenses)
                 .leftJoin(schema.licenseTypes, eq(schema.licenses.licenseTypeId, schema.licenseTypes.id));
 
-            const isAdmin = await checkIsAdmin(dbHos, actor);
-            let allP;
-            let subDeps;
+            const privs = await getActorPrivileges(dbHos, actor);
+            let allP: any[] = [];
+            let subDeps: any[] = [];
 
-            if (isAdmin) {
+            if (privs.isAdmin || privs.isSystem) {
                 allP = await dbHos.select().from(schema.hrPerson)
                     .where(and(
                         inArray(schema.hrPerson.hrDepartmentId, ['01', '18']),
@@ -488,7 +812,7 @@ export async function executeDbServer(table: string, action: string, params: any
                         inArray(schema.hrDepartmentSub.hrDepartmentId, ['01', '18']),
                         eq(schema.hrDepartmentSub.active, 'True')
                     ));
-            } else {
+            } else if (privs.isDepHead) {
                 allP = await dbHos.select().from(schema.hrPerson)
                     .where(and(
                         eq(schema.hrPerson.hrDepartmentId, '01'),
@@ -499,13 +823,32 @@ export async function executeDbServer(table: string, action: string, params: any
                         eq(schema.hrDepartmentSub.hrDepartmentId, '01'),
                         eq(schema.hrDepartmentSub.active, 'True')
                     ));
+            } else if (privs.isHead) {
+                allP = await dbHos.select().from(schema.hrPerson)
+                    .where(and(
+                        eq(schema.hrPerson.hrDepartmentId, '01'),
+                        eq(schema.hrPerson.hrDepartmentSubId, privs.subDepId || 0),
+                        eq(schema.hrPerson.hrStatusId, '01')
+                    ));
+                subDeps = await dbHos.select().from(schema.hrDepartmentSub)
+                    .where(and(
+                        eq(schema.hrDepartmentSub.hrDepartmentId, '01'),
+                        eq(schema.hrDepartmentSub.active, 'True')
+                    ));
+            } else {
+                allP = await dbHos.select().from(schema.hrPerson)
+                    .where(and(
+                        eq(schema.hrPerson.id, privs.id || 0),
+                        eq(schema.hrPerson.hrStatusId, '01')
+                    ));
+                subDeps = [];
             }
 
             return rows.map(r => {
                 const p = allP.find(person => String(person.id) === String(r.staffId));
-                if (!p) return null; // Filter out personnel not in the Nursing Department
+                if (!p) return null; // Filter out personnel not in the Nursing Department or not authorized
                 const depSubObj = p.hrDepartmentSubId
-                    ? subDeps.find(d => d.id === p.hrDepartmentSubId)
+                    ? subDeps.find((d: any) => d.id === p.hrDepartmentSubId)
                     : null;
                 return {
                     ...r,
@@ -516,6 +859,23 @@ export async function executeDbServer(table: string, action: string, params: any
         }
         if (action === 'create') {
             const [data] = params;
+            // Server-side validation check
+            if (!data.licenseNo || !/^\d+$/.test(String(data.licenseNo).trim())) {
+                throw new Error('ข้อมูลไม่ถูกต้อง: เลขที่ใบอนุญาตต้องเป็นตัวเลขเท่านั้น');
+            }
+            if (data.issueDate && data.expiryDate) {
+                const issue = new Date(data.issueDate);
+                const expiry = new Date(data.expiryDate);
+                if (expiry <= issue) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: วันหมดอายุต้องอยู่หลังวันที่ออกใบอนุญาต');
+                }
+            }
+
+            const authorized = await checkSecurityAuth(dbHos, actor, data.staffId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to create license for staffId "${data.staffId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการเพิ่มข้อมูลใบประกอบวิชาชีพของบุคลากรนี้');
+            }
             const [result] = await dbAp.insert(schema.licenses).values(data);
             const insertId = (result as any).insertId;
             await writeLog(actor, 'CREATE', 'license', String(insertId), `เพิ่มใบประกอบวิชาชีพเลขที่ "${data.licenseNo}"`);
@@ -523,6 +883,28 @@ export async function executeDbServer(table: string, action: string, params: any
         }
         if (action === 'update') {
             const [id, data] = params;
+            // Server-side validation check
+            if (data.licenseNo !== undefined && (!data.licenseNo || !/^\d+$/.test(String(data.licenseNo).trim()))) {
+                throw new Error('ข้อมูลไม่ถูกต้อง: เลขที่ใบอนุญาตต้องเป็นตัวเลขเท่านั้น');
+            }
+            if (data.issueDate && data.expiryDate) {
+                const issue = new Date(data.issueDate);
+                const expiry = new Date(data.expiryDate);
+                if (expiry <= issue) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: วันหมดอายุต้องอยู่หลังวันที่ออกใบอนุญาต');
+                }
+            }
+
+            // Target security checking
+            const existing = await dbAp.select().from(schema.licenses).where(eq(schema.licenses.id, id));
+            if (!existing[0]) throw new Error('ไม่พบข้อมูลใบประกอบวิชาชีพที่ระบุ');
+
+            const authorized = await checkSecurityAuth(dbHos, actor, existing[0].staffId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to update license ID "${id}" belonging to staffId "${existing[0].staffId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการแก้ไขข้อมูลใบประกอบวิชาชีพนี้');
+            }
+
             await dbAp.update(schema.licenses).set(data)
                 .where(eq(schema.licenses.id, id));
             await writeLog(actor, 'UPDATE', 'license', String(id), `แก้ไขใบประกอบวิชาชีพเลขที่ "${data.licenseNo || ''}" (ID: ${id})`);
@@ -530,20 +912,23 @@ export async function executeDbServer(table: string, action: string, params: any
         }
         if (action === 'delete') {
             const [id] = params;
-            let licenseNo = 'ไม่ระบุ';
+            const existing = await dbAp.select().from(schema.licenses).where(eq(schema.licenses.id, id));
+            if (!existing[0]) throw new Error('ไม่พบข้อมูลใบประกอบวิชาชีพที่ระบุ');
+
+            const authorized = await checkSecurityAuth(dbHos, actor, existing[0].staffId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to delete license ID "${id}" belonging to staffId "${existing[0].staffId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการลบข้อมูลใบประกอบวิชาชีพนี้');
+            }
+
+            let licenseNo = existing[0].licenseNo || 'ไม่ระบุ';
             let fullname = 'ไม่ระบุ';
-            let staffId = 'ไม่ระบุ';
+            let staffId = existing[0].staffId || 'ไม่ระบุ';
             try {
-                const existing = await dbAp.select().from(schema.licenses)
-                    .where(eq(schema.licenses.id, Number(id)));
-                if (existing[0]) {
-                    licenseNo = existing[0].licenseNo || 'ไม่ระบุ';
-                    staffId = existing[0].staffId || 'ไม่ระบุ';
-                    const baseRows = await dbHos.select().from(schema.hrPerson)
-                        .where(eq(schema.hrPerson.id, Number(staffId)));
-                    if (baseRows[0]) {
-                        fullname = `${baseRows[0].hrFname || ''} ${baseRows[0].hrLname || ''}`.trim();
-                    }
+                const baseRows = await dbHos.select().from(schema.hrPerson)
+                    .where(eq(schema.hrPerson.id, Number(staffId)));
+                if (baseRows[0]) {
+                    fullname = `${baseRows[0].hrFname || ''} ${baseRows[0].hrLname || ''}`.trim();
                 }
             } catch (err) {
                 console.error('Error fetching details for writeLog in licenses.delete', err);
@@ -557,7 +942,8 @@ export async function executeDbServer(table: string, action: string, params: any
 
     if (table === 'trainings') {
         if (action === 'findMany') {
-            return await dbAp.select({
+            const privs = await getActorPrivileges(dbHos, actor);
+            const rawTrainings = await dbAp.select({
                 id: schema.trainings.id,
                 staffId: schema.trainings.staffId,
                 courseName: schema.trainings.courseName,
@@ -578,9 +964,33 @@ export async function executeDbServer(table: string, action: string, params: any
                 .from(schema.trainings)
                 .leftJoin(schema.licenseTypes, eq(schema.trainings.licenseTypeId, schema.licenseTypes.id))
                 .leftJoin(schema.trainingTypes, eq(schema.trainings.trainingTypeId, schema.trainingTypes.id));
+
+            if (privs.isSystem || privs.isAdmin) {
+                return rawTrainings;
+            }
+
+            let allowedPersonIds: string[] = [];
+            if (privs.isDepHead) {
+                const depP = await dbHos.select({ id: schema.hrPerson.id }).from(schema.hrPerson)
+                    .where(eq(schema.hrPerson.hrDepartmentId, '01'));
+                allowedPersonIds = depP.map((p: any) => String(p.id));
+            } else if (privs.isHead) {
+                const subP = await dbHos.select({ id: schema.hrPerson.id }).from(schema.hrPerson)
+                    .where(eq(schema.hrPerson.hrDepartmentSubId, privs.subDepId || 0));
+                allowedPersonIds = subP.map((p: any) => String(p.id));
+            } else if (privs.id) {
+                allowedPersonIds = [String(privs.id)];
+            }
+
+            return rawTrainings.filter(t => allowedPersonIds.includes(String(t.staffId)));
         }
         if (action === 'findByStaffId') {
             const [staffId] = params;
+            const authorized = await checkSecurityAuth(dbHos, actor, staffId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to retrieve trainings for staffId "${staffId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการเข้าถึงข้อมูลประวัติการอบรมนี้');
+            }
             return await dbAp.select({
                 id: schema.trainings.id,
                 staffId: schema.trainings.staffId,
@@ -606,6 +1016,44 @@ export async function executeDbServer(table: string, action: string, params: any
         }
         if (action === 'create') {
             const [data] = params;
+            // Server-side validation check
+            if (!data.courseName || !String(data.courseName).trim()) {
+                throw new Error('ข้อมูลไม่ถูกต้อง: กรุณากรอกหัวข้อหลักสูตรการจัดตั้งฝึกอบรม');
+            }
+            if (!data.trainingDate) {
+                throw new Error('ข้อมูลไม่ถูกต้อง: กรุณากรอกวันที่รับการอบรม');
+            }
+            if (data.hours) {
+                const parsedHours = Number(data.hours);
+                if (isNaN(parsedHours) || parsedHours < 0) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: จำนวนชั่วโมงต้องเป็นตัวเลขที่ไม่ติดลบ');
+                }
+            }
+            if (data.cneu) {
+                const parsedCneu = Number(data.cneu);
+                if (isNaN(parsedCneu) || parsedCneu < 0) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: จำนวนหน่วย CNEU ต้องเป็นตัวเลขที่ไม่ติดลบ');
+                }
+            }
+            if (data.cost) {
+                const parsedCost = Number(data.cost);
+                if (isNaN(parsedCost) || parsedCost < 0) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: จำนวนค่าใช้จ่ายต้องเป็นตัวเลขที่ไม่ติดลบ');
+                }
+            }
+            if (data.trainingDate && data.expiryDate) {
+                const tr = new Date(data.trainingDate);
+                const exp = new Date(data.expiryDate);
+                if (exp <= tr) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: วันหมดอายุความรับรองการฝึกอบรมต้องอยู่หลังการอบรม');
+                }
+            }
+
+            const authorized = await checkSecurityAuth(dbHos, actor, data.staffId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to create training for staffId "${data.staffId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการเพิ่มข้อมูลการอบรมของบุคลากรนี้');
+            }
             const [result] = await dbAp.insert(schema.trainings).values(data);
             const insertId = (result as any).insertId;
             await writeLog(actor, 'CREATE', 'training', String(insertId), `เพิ่มประวัติพัฒนาบุคลากรหลักสูตร "${data.courseName}"`);
@@ -613,6 +1061,48 @@ export async function executeDbServer(table: string, action: string, params: any
         }
         if (action === 'update') {
             const [id, data] = params;
+            // Server-side validation check
+            if (data.courseName !== undefined && (!data.courseName || !String(data.courseName).trim())) {
+                throw new Error('ข้อมูลไม่ถูกต้อง: กรุณากรอกหัวข้อหลักสูตรการจัดตั้งฝึกอบรม');
+            }
+            if (data.trainingDate !== undefined && !data.trainingDate) {
+                throw new Error('ข้อมูลไม่ถูกต้อง: กรุณากรอกวันที่รับการอบรม');
+            }
+            if (data.hours) {
+                const parsedHours = Number(data.hours);
+                if (isNaN(parsedHours) || parsedHours < 0) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: จำนวนชั่วโมงต้องเป็นตัวเลขที่ไม่ติดลบ');
+                }
+            }
+            if (data.cneu) {
+                const parsedCneu = Number(data.cneu);
+                if (isNaN(parsedCneu) || parsedCneu < 0) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: จำนวนหน่วย CNEU ต้องเป็นตัวเลขที่ไม่ติดลบ');
+                }
+            }
+            if (data.cost) {
+                const parsedCost = Number(data.cost);
+                if (isNaN(parsedCost) || parsedCost < 0) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: จำนวนค่าใช้จ่ายต้องเป็นตัวเลขที่ไม่ติดลบ');
+                }
+            }
+            if (data.trainingDate && data.expiryDate) {
+                const tr = new Date(data.trainingDate);
+                const exp = new Date(data.expiryDate);
+                if (exp <= tr) {
+                    throw new Error('ข้อมูลไม่ถูกต้อง: วันหมดอายุความรับรองการฝึกอบรมต้องอยู่หลังการอบรม');
+                }
+            }
+
+            const existing = await dbAp.select().from(schema.trainings).where(eq(schema.trainings.id, id));
+            if (!existing[0]) throw new Error('ไม่พบข้อมูลประวัติอบรมที่ระบุ');
+
+            const authorized = await checkSecurityAuth(dbHos, actor, existing[0].staffId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to update training ID "${id}" belonging to staffId "${existing[0].staffId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการแก้ไขข้อมูลประวัติอบรมนี้');
+            }
+
             await dbAp.update(schema.trainings).set(data)
                 .where(eq(schema.trainings.id, id));
             await writeLog(actor, 'UPDATE', 'training', String(id), `แก้ไขประวัติพัฒนาบุคลากรหลักสูตร "${data.courseName || ''}" (ID: ${id})`);
@@ -620,20 +1110,23 @@ export async function executeDbServer(table: string, action: string, params: any
         }
         if (action === 'delete') {
             const [id] = params;
-            let courseName = 'ไม่ระบุ';
+            const existing = await dbAp.select().from(schema.trainings).where(eq(schema.trainings.id, id));
+            if (!existing[0]) throw new Error('ไม่พบข้อมูลประวัติอบรมที่ระบุ');
+
+            const authorized = await checkSecurityAuth(dbHos, actor, existing[0].staffId);
+            if (!authorized) {
+                console.warn(`[Security] Unauthorized access block. Actor "${actor}" attempted to delete training ID "${id}" belonging to staffId "${existing[0].staffId}"`);
+                throw new Error('สิทธิ์ของคุณไม่เพียงพอสำหรับการลบข้อมูลประวัติอบรมนี้');
+            }
+
+            let courseName = existing[0].courseName || 'ไม่ระบุ';
             let fullname = 'ไม่ระบุ';
-            let staffId = 'ไม่ระบุ';
+            let staffId = existing[0].staffId || 'ไม่ระบุ';
             try {
-                const existing = await dbAp.select().from(schema.trainings)
-                    .where(eq(schema.trainings.id, Number(id)));
-                if (existing[0]) {
-                    courseName = existing[0].courseName || 'ไม่ระบุ';
-                    staffId = existing[0].staffId || 'ไม่ระบุ';
-                    const baseRows = await dbHos.select().from(schema.hrPerson)
-                        .where(eq(schema.hrPerson.id, Number(staffId)));
-                    if (baseRows[0]) {
-                        fullname = `${baseRows[0].hrFname || ''} ${baseRows[0].hrLname || ''}`.trim();
-                    }
+                const baseRows = await dbHos.select().from(schema.hrPerson)
+                    .where(eq(schema.hrPerson.id, Number(staffId)));
+                if (baseRows[0]) {
+                    fullname = `${baseRows[0].hrFname || ''} ${baseRows[0].hrLname || ''}`.trim();
                 }
             } catch (err) {
                 console.error('Error fetching details for writeLog in trainings.delete', err);

@@ -1,9 +1,18 @@
 import React, { useState, useEffect } from 'react';
+import { showToast } from './Toast';
 
+/**
+ * LicenseFormModalProps
+ * Properties interface config for the LicenseFormModal component.
+ */
 interface LicenseFormModalProps {
+    /** Controls modal display visibility state / สถานะเปิด/ปิดโมดอล */
     isOpen: boolean;
+    /** Defines whether modal adds a new license or updates an existing one / โหมดทำงาน (เพิ่ม หรือ แก้ไข) */
     mode: 'add' | 'edit';
+    /** Close request callback handler / ฟังก์ชันปิดโมดอล */
     onClose: () => void;
+    /** Async submit handler for license object field inputs / ฟังก์ชันส่งและบันทึกข้อมูลใบประกอบ */
     onSubmit: (fields: {
         licenseNo: string;
         licenseTypeId: number | string;
@@ -11,10 +20,19 @@ interface LicenseFormModalProps {
         issueDate: string;
         expiryDate: string;
     }) => Promise<void>;
+    /** Array list of selectable license type categorizations / ดึงประเภทของใบอนุญาตต่าง ๆ เช่น พยาบาลวิชาชีพ PN */
     availableTypes: any[];
+    /** Pre-loaded license record for edit mode populate / ข้อมูลใบอนุญาตเดิมกรอกนำร่องเมื่อต้องการแก้ไข */
     initialLicense?: any | null;
 }
 
+/**
+ * LicenseFormModal
+ * Reusable modal block rendering form inputs to create or update licensing info.
+ * Supports auto-populating default states and customized type input toggling.
+ * 
+ * โมดอลสำหรับสร้างหรือแก้ไขข้อมูลใบประกอบโรคศิลปะทางการพยาบาล
+ */
 export default function LicenseFormModal({
     isOpen,
     mode,
@@ -23,12 +41,15 @@ export default function LicenseFormModal({
     availableTypes,
     initialLicense
 }: LicenseFormModalProps) {
+    // Input Fields States / ตัวแปรรองรับข้อมูลในอินพุต
     const [licenseNo, setLicenseNo] = useState('');
     const [licenseTypeId, setLicenseTypeId] = useState<number | string>('');
     const [customLicenseType, setCustomLicenseType] = useState('');
     const [issueDate, setIssueDate] = useState('');
     const [expiryDate, setExpiryDate] = useState('');
+    // Loading overlay status during submit operations / สถานะการโหลดขณะกดบันทึกเพื่อป้องกันการสับซ้อนข้อมูล
     const [saveLoading, setSaveLoading] = useState(false);
+
 
     // Initialize/Reset form states when open/close or initialLicense changes
     useEffect(() => {
@@ -53,12 +74,36 @@ export default function LicenseFormModal({
 
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+
+        // 1. Trimming check
+        const cleanLicNo = licenseNo.trim();
+        if (!cleanLicNo) {
+            showToast('กรุณากรอกเลขที่ใบอนุญาต', 'warning');
+            return;
+        }
+
+        // 2. Numerical format verification: License number should be numeric digits only
+        if (!/^\d+$/.test(cleanLicNo)) {
+            showToast('เลขที่ใบอนุญาตต้องเป็นตัวเลขเท่านั้น', 'warning');
+            return;
+        }
+
+        // 3. Date range verification
+        if (issueDate && expiryDate) {
+            const issue = new Date(issueDate);
+            const expiry = new Date(expiryDate);
+            if (expiry <= issue) {
+                showToast('วันหมดอายุต้องอยู่หลังวันที่ออกใบอนุญาต', 'warning');
+                return;
+            }
+        }
+
         setSaveLoading(true);
         try {
             await onSubmit({
-                licenseNo,
+                licenseNo: cleanLicNo,
                 licenseTypeId,
-                customLicenseType,
+                customLicenseType: customLicenseType.trim(),
                 issueDate,
                 expiryDate
             });

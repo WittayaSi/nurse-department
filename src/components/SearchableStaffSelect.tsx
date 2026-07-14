@@ -1,15 +1,34 @@
 import React, { useState, useRef, useEffect } from 'react';
 
+/**
+ * SearchableStaffSelectProps
+ * Interface defining properties passed to the SearchableStaffSelect component.
+ */
 interface SearchableStaffSelectProps {
+    /** List of all personnel records pulled from database / รายการบุคลากรทั้งหมด */
     personnel: any[];
+    /** The staff ID of the currently selected individual / ID พนักงานที่เลือกอยู่ */
     selectedStaffId: string;
+    /** Callback triggered when a staff member is selected / ฟังก์ชันทำงานเมื่อกดเลือกพนักงาน */
     onSelectStaff: (staff: any) => void;
+    /** Optional callback when the selection is cleared / ฟังก์ชันเมื่อกดล้างการเลือก */
     onClearSelection?: () => void;
+    /** Input placeholder text / ข้อความแสดงในช่อง Input */
     placeholder?: string;
+    /** Tailwind CSS customization class for input field / คลาส CSS ปรับแต่งช่องกรอกข้อมูล */
     inputClassName?: string;
+    /** Tailwind CSS custom class for the dropdown container / คลาส CSS ปรับแต่งกล่องรายการเลือก */
     dropdownClassName?: string;
 }
 
+/**
+ * SearchableStaffSelect
+ * A reusable dropdown input select component with fuzzy search filtering (by fullname, nickname, ID),
+ * alongside accessibility controls (keyboard navigation via ArrowUp, ArrowDown, Enter, Escape).
+ * 
+ * ส่วนประกอบของอินพุตตัวกรองพนักงานที่พิมพ์ค้นล่วงหน้าได้ (ค้นจากชื่อเล่น ชื่อจริง หรือ รหัสพนักงาน) 
+ * พร้อมกับการรองรับการใช้งานผ่านคีย์บอร์ด
+ */
 export default function SearchableStaffSelect({
     personnel,
     selectedStaffId,
@@ -19,11 +38,17 @@ export default function SearchableStaffSelect({
     inputClassName = "px-3 py-2 pr-8 rounded-xl border border-gray-200 text-xs font-semibold font-sans bg-white focus:border-brand focus:outline-none w-full",
     dropdownClassName = "absolute right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-50 py-1 font-sans w-56"
 }: SearchableStaffSelectProps) {
+    // Dropdown visibility state / สถานะเปิด/ปิดกล่องตัวเลือก
     const [isOpen, setIsOpen] = useState(false);
+    // User filter search input value / คำค้นหาที่ผู้ใช้กำลังพิมพ์
     const [searchTerm, setSearchTerm] = useState('');
+    // The currently active item index during keyboard navigation / ดัชนีตัวเลือกที่ไฮไลต์อยู่ขณะนำทางด้วยคีย์บอร์ด
     const [focusedIndex, setFocusedIndex] = useState(0);
+    // Ref points to container to handle click outside/ Ref สำหรับตรวจจับการคลิกนอกกรอบเพื่อปิดกล่อง
     const dropdownRef = useRef<HTMLDivElement>(null);
+    // Ref points to the text input itself/ Ref ชี้ไปยังช่องอินพุตพิมพ์
     const inputRef = useRef<HTMLInputElement>(null);
+
 
     const selectedStaff = personnel.find(p => p.staffId === selectedStaffId);
 
@@ -142,7 +167,7 @@ export default function SearchableStaffSelect({
                                     {p.fullname}
                                     {p.nickname ? <span className="text-gray-400 font-medium ml-1.5">({p.nickname})</span> : ''}
                                 </span>
-                                <span className="text-[10px] text-gray-400 font-mono font-normal">ID: {p.staffId}</span>
+                                {/* <span className="text-[10px] text-gray-400 font-mono font-normal">ID: {p.staffId}</span> */}
                             </button>
                         ))
                     )}

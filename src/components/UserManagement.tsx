@@ -11,9 +11,17 @@ export default function UserManagement() {
     const [loading, setLoading] = useState(false);
     const { currentPage, itemsPerPage, setCurrentPage, setItemsPerPage, resetPage } = usePagination(10);
 
+    const [testingId, setTestingId] = useState<number | null>(null);
+    const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
+
     useEffect(() => {
         fetchUsers();
     }, []);
+
+    const showToast = (text: string, isError = false) => {
+        setToast({ text, isError });
+        setTimeout(() => setToast(null), 5000);
+    };
 
     const fetchUsers = async () => {
         setLoading(true);
@@ -22,8 +30,26 @@ export default function UserManagement() {
             setUsers(data);
         } catch (e) {
             console.error(e);
+            showToast('เกิดข้อผิดพลาดในการโหลดรายชื่อผู้ใช้', true);
         } finally {
             setLoading(false);
+        }
+    };
+
+    const handleTestTelegramRow = async (userId: number) => {
+        setTestingId(userId);
+        try {
+            const res = await fetch(`/api/cron/telegram-test?userId=${userId}`);
+            const data = await res.json();
+            if (data.success) {
+                showToast('✅ เชื่อมต่อทดสอบสำเร็จแล้ว! ข้อความเตือนถูกส่งเข้า Telegram ของผู้ใช้รายนี้แล้วครับ');
+            } else {
+                showToast(`❌ ทดสอบล้มเหลว: ${data.error}`, true);
+            }
+        } catch (err: any) {
+            showToast(`❌ เกิดข้อผิดพลาด: ${err.message}`, true);
+        } finally {
+            setTestingId(null);
         }
     };
 
@@ -48,6 +74,17 @@ export default function UserManagement() {
 
     return (
         <div className="bg-white rounded-3xl p-6 shadow-xs border border-gray-100 relative flex flex-col h-full overflow-hidden">
+
+            {/* Toast Notification */}
+            {toast && (
+                <div className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-4 rounded-2xl shadow-lg border animate-bounce ${toast.isError
+                        ? 'bg-rose-50 border-rose-200 text-rose-800'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    }`}>
+                    <span className="text-lg">{toast.isError ? '❌' : '🎉'}</span>
+                    <span className="text-sm font-semibold font-sans">{toast.text}</span>
+                </div>
+            )}
 
             {/* Loading overlay */}
             {loading && (
@@ -92,19 +129,20 @@ export default function UserManagement() {
 
             {/* Table grid */}
             <div className="overflow-auto rounded-2xl border border-gray-100 flex-1 min-h-0">
-                <table className="w-full border-collapse text-left text-sm font-sans min-w-[600px]">
+                <table className="w-full border-collapse text-left text-sm font-sans min-w-[700px]">
                     <thead>
                         <tr className="border-b border-gray-100 text-gray-400 font-semibold bg-gray-50">
                             <th className="sticky top-0 z-10 bg-table-header py-3 px-4">#</th>
                             <th className="sticky top-0 z-10 bg-table-header py-3 px-4">ชื่อ-นามสกุล</th>
                             <th className="sticky top-0 z-10 bg-table-header py-3 px-4">Username</th>
                             <th className="sticky top-0 z-10 bg-table-header py-3 px-4">สิทธิ์การเข้าใช้งาน</th>
+                            <th className="sticky top-0 z-10 bg-table-header py-3 px-4">การแจ้งเตือน Telegram</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50">
                         {paginatedUsers.length === 0 ? (
                             <tr>
-                                <td colSpan={4} className="py-10 text-center text-gray-400">
+                                <td colSpan={5} className="py-10 text-center text-gray-400">
                                     ไม่พบข้อมูลผู้ใช้งานระบบ
                                 </td>
                             </tr>
@@ -128,6 +166,27 @@ export default function UserManagement() {
                                         {user.role === 'nurse' && (
                                             <span className="bg-brand/10 text-brand border border-brand/20 text-xs font-bold px-2.5 py-0.5 rounded-full">
                                                 Staff Nurse 👩‍⚕️
+                                            </span>
+                                        )}
+                                    </td>
+                                    <td className="py-3 px-4">
+                                        {user.hasTelegram ? (
+                                            <div className="flex items-center gap-2">
+                                                <span className="bg-emerald-50 text-emerald-600 border border-emerald-200 text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 font-sans">
+                                                    📲 พร้อมใช้งาน
+                                                </span>
+                                                <button
+                                                    onClick={() => handleTestTelegramRow(user.id)}
+                                                    disabled={testingId === user.id}
+                                                    className="bg-sky-50 hover:bg-sky-100 disabled:opacity-50 text-sky-600 border border-sky-200 hover:border-sky-300 text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-0.5 cursor-pointer font-sans transition-all"
+                                                    title="คลิกส่งข้อความแจ้งเตือนทดสอบเข้าแชตทันที"
+                                                >
+                                                    {testingId === user.id ? '⏳ รอนิด' : '⚡ ทดสอบบอต'}
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <span className="bg-gray-50 text-gray-400 border border-gray-200 text-xs font-bold px-2.5 py-0.5 rounded-full font-sans">
+                                                ❌ ยังไม่ได้ลงทะเบียน
                                             </span>
                                         )}
                                     </td>

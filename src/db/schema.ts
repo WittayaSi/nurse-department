@@ -41,6 +41,8 @@ export const hrPerson = mysqlTable('hr_person', {
     hrPersonTypeId: varchar('HR_PERSON_TYPE_ID', { length: 5 }),
     hrPositionId: varchar('HR_POSITION_ID', { length: 3 }),
     hrImage: blobColumn('HR_IMAGE'),
+    telegramBotToken: varchar('telegram_bot_token', { length: 255 }),
+    telegramChatId: varchar('telegram_chat_id', { length: 100 }),
 });
 
 export const hrPersonType = mysqlTable('hr_person_type', {
@@ -149,6 +151,15 @@ export const systemSettings = mysqlTable('system_settings', {
     value: text('value').notNull(),
     createdAt: timestamp('created_at').defaultNow(),
 });
+
+export const loginOtps = mysqlTable('login_otps', {
+    id: serial('id').primaryKey(),
+    username: varchar('username', { length: 255 }).notNull(),
+    otpCode: varchar('otp_code', { length: 6 }).notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow(),
+});
+
 
 export const systemLogs = mysqlTable('system_logs', {
     id: serial('id').primaryKey(),

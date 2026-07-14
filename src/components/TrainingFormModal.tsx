@@ -1,12 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { showToast } from './Toast';
 
+/**
+ * TrainingFormModalProps
+ * Configuration interface settings for the TrainingFormModal component.
+ */
 interface TrainingFormModalProps {
+    /** Toggle state controlling whether the modal window is shown / สถานะเปิด/ปิดโมดอล */
     isOpen: boolean;
+    /** Defines whether modal adds a new training log or updates an existing one / โหมดการใส่ข้อมูล (เพิ่ม หรือ แก้ไข) */
     mode: 'add' | 'edit';
+    /** Close request callback handler / ฟังก์ชันปิดโมดอล */
     onClose: () => void;
+    /** Array list of standard training type options retrieved from the database / รายการประเภทเทรนนิ่งจากระบบฐานข้อมูล */
     dbTrainingTypes: any[];
+    /** Pre-loaded training record details for edit mode / ข้อมูลการอบรมเดิมกรอกนำร่องเมื่อต้องการแก้ไข */
     initialTraining: any | null;
+    /** Async submit handler for training object field values / ฟังก์ชันทำงานเมื่อเซฟและส่งบันทึกข้อมูลหลักสูตร */
     onSubmit: (fields: {
         courseName: string;
         institute: string;
@@ -22,6 +32,13 @@ interface TrainingFormModalProps {
     }) => Promise<void>;
 }
 
+/**
+ * TrainingFormModal
+ * Reusable modal block rendering inputs to log training, seminars, and courses.
+ * Includes score fields (CNEU credits, training hours, cost) and document attachment file-reader handlers.
+ * 
+ * โมดอลกรอกรายละเอียดข้อบันทึกอบรมสะสม CNEU พร้อมรองรับไฟล์แนบเกียรติบัตร
+ */
 export default function TrainingFormModal({
     isOpen,
     mode,
@@ -30,6 +47,7 @@ export default function TrainingFormModal({
     initialTraining,
     onSubmit
 }: TrainingFormModalProps) {
+    // Form field states / ตัวเก็บค่าข้อมูลฟิลด์อินพุตในโมดอล
     const [courseName, setCourseName] = useState('');
     const [institute, setInstitute] = useState('');
     const [trainingDate, setTrainingDate] = useState('');
@@ -38,10 +56,13 @@ export default function TrainingFormModal({
     const [cneu, setCneu] = useState<number | string>('');
     const [trainingType, setTrainingType] = useState('อบรมภายใน (In-house)');
     const [cost, setCost] = useState<number | string>('');
+    // Base64 string payload of the uploaded certificate file / ไฟล์เกียรติบัตรแปลงรูปเป็น Base64
     const [certificateFile, setCertificateFile] = useState<string>(''); // Base64
+    // Raw filename of the uploaded certificate file / ชื่อไฟล์ที่แนบ
     const [certificateName, setCertificateName] = useState<string>(''); // Filename
     const [customTrainingType, setCustomTrainingType] = useState('');
     const [saveLoading, setSaveLoading] = useState(false);
+
 
     useEffect(() => {
         if (isOpen) {
@@ -87,18 +108,69 @@ export default function TrainingFormModal({
 
     const handleFormSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+
+        // 1. Course name trimming and check
+        const cleanCourseName = courseName.trim();
+        if (!cleanCourseName) {
+            showToast('กรุณากรอกหลักสูตร/หัวข้อการอบรม', 'warning');
+            return;
+        }
+
+        // 2. Training date trimming and check
+        if (!trainingDate) {
+            showToast('กรุณาระบุวันที่รับการอบรม', 'warning');
+            return;
+        }
+
+        // 3. Hours validation: should be a non-negative number
+        if (hours) {
+            const parsedHours = Number(hours);
+            if (isNaN(parsedHours) || parsedHours < 0) {
+                showToast('จำนวนชั่วโมงต้องเป็นตัวเลขที่เป็นบวกหรือศูนย์', 'warning');
+                return;
+            }
+        }
+
+        // 4. CNEU validation: should be a non-negative number
+        if (cneu) {
+            const parsedCneu = Number(cneu);
+            if (isNaN(parsedCneu) || parsedCneu < 0) {
+                showToast('จำนวนหน่วยคะแนน CNEU ต้องเป็นตัวเลขที่เป็นบวกหรือศูนย์', 'warning');
+                return;
+            }
+        }
+
+        // 5. Cost validation: should be a non-negative number if entered
+        if (cost) {
+            const parsedCost = Number(cost);
+            if (isNaN(parsedCost) || parsedCost < 0) {
+                showToast('งบประมาณค่าใช้จ่ายต้องเป็นตัวเลขที่เป็นบวกหรือศูนย์', 'warning');
+                return;
+            }
+        }
+
+        // 6. Date range verification
+        if (trainingDate && expiryDate) {
+            const trDate = new Date(trainingDate);
+            const expDate = new Date(expiryDate);
+            if (expDate <= trDate) {
+                showToast('วันหมดอายุการรับรองต้องอยู่หลังวันที่รับการอบรม', 'warning');
+                return;
+            }
+        }
+
         setSaveLoading(true);
         try {
             await onSubmit({
-                courseName,
-                institute,
+                courseName: cleanCourseName,
+                institute: institute.trim(),
                 trainingDate,
                 expiryDate,
-                hours,
-                cneu,
+                hours: hours ? String(Number(hours)) : '',
+                cneu: cneu ? String(Number(cneu)) : '',
                 trainingType,
-                customTrainingType,
-                cost,
+                customTrainingType: customTrainingType.trim(),
+                cost: cost ? String(Number(cost)) : '',
                 certificateFile,
                 certificateName
             });

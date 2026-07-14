@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>System Flowchart — ระบบข้อมูลบุคลากร กลุ่มงานพยาบาล</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --brand: #0D9488;
+            --brand-light: #14B8A6;
+            --bg: #0F172A;
+            --card: #1E293B;
+            --card-hover: #263548;
+            --border: #334155;
+            --text: #E2E8F0;
+            --text-dim: #94A3B8;
+            --accent-blue: #3B82F6;
+            --accent-purple: #8B5CF6;
+            --accent-amber: #F59E0B;
+            --accent-rose: #F43F5E;
+            --accent-emerald: #10B981;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'IBM Plex Sans Thai', 'Inter', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        /* Header */
+        .header {
+            background: linear-gradient(135deg, #0D9488 0%, #0891B2 50%, #6366F1 100%);
+            padding: 48px 32px 40px;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255,255,255,0.05) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 900;
+            color: white;
+            position: relative;
+            letter-spacing: -0.02em;
+        }
+        .header p {
+            font-size: 0.85rem;
+            color: rgba(255,255,255,0.75);
+            margin-top: 8px;
+            position: relative;
+            font-weight: 500;
+        }
+        .header .badge {
+            display: inline-block;
+            background: rgba(255,255,255,0.15);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.2);
+            padding: 6px 16px;
+            border-radius: 999px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: white;
+            margin-top: 16px;
+            position: relative;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+        }
+
+        /* Navigation */
+        .nav {
+            background: #1A2332;
+            border-bottom: 1px solid var(--border);
+            padding: 0 32px;
+            display: flex;
+            gap: 4px;
+            overflow-x: auto;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+        .nav a {
+            color: var(--text-dim);
+            text-decoration: none;
+            padding: 14px 18px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            white-space: nowrap;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s;
+        }
+        .nav a:hover {
+            color: var(--brand-light);
+            border-bottom-color: var(--brand-light);
+            background: rgba(13, 148, 136, 0.05);
+        }
+
+        /* Container */
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 32px 24px 80px;
+        }
+
+        /* Section */
+        .section {
+            margin-bottom: 48px;
+            scroll-margin-top: 60px;
+        }
+        .section-header {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            margin-bottom: 20px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        .section-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.3rem;
+            flex-shrink: 0;
+        }
+        .section-header h2 {
+            font-size: 1.15rem;
+            font-weight: 800;
+            letter-spacing: -0.01em;
+        }
+        .section-header p {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            margin-top: 2px;
+        }
+
+        /* Diagram Card */
+        .diagram-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 32px;
+            overflow-x: auto;
+        }
+        .diagram-card .mermaid {
+            display: flex;
+            justify-content: center;
+        }
+        .diagram-card .mermaid svg {
+            max-width: 100%;
+            height: auto;
+        }
+
+        /* Color variants */
+        .icon-teal { background: rgba(13,148,136,0.15); color: #2DD4BF; }
+        .icon-blue { background: rgba(59,130,246,0.15); color: #60A5FA; }
+        .icon-purple { background: rgba(139,92,246,0.15); color: #A78BFA; }
+        .icon-amber { background: rgba(245,158,11,0.15); color: #FBBF24; }
+        .icon-rose { background: rgba(244,63,94,0.15); color: #FB7185; }
+        .icon-emerald { background: rgba(16,185,129,0.15); color: #34D399; }
+
+        /* Summary table */
+        .summary-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.8rem;
+            margin-top: 24px;
+        }
+        .summary-table th {
+            background: rgba(13,148,136,0.1);
+            color: var(--brand-light);
+            font-weight: 700;
+            text-align: left;
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border);
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .summary-table td {
+            padding: 10px 16px;
+            border-bottom: 1px solid rgba(51,65,85,0.5);
+            color: var(--text-dim);
+        }
+        .summary-table tr:hover td {
+            background: rgba(30,41,59,0.5);
+            color: var(--text);
+        }
+        .summary-table .step-num {
+            color: var(--brand-light);
+            font-weight: 800;
+            font-size: 0.85rem;
+        }
+
+        /* Footer */
+        .footer {
+            text-align: center;
+            padding: 32px;
+            color: var(--text-dim);
+            font-size: 0.7rem;
+            border-top: 1px solid var(--border);
+        }
+
+        /* Print */
+        @media print {
+            body { background: white; color: #1e293b; }
+            .nav { display: none; }
+            .header { background: #0D9488; }
+            .diagram-card { border: 1px solid #e2e8f0; background: white; }
+            .section { page-break-inside: avoid; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>🩺 ระบบข้อมูลบุคลากร กลุ่มงานพยาบาล</h1>
+    <p>Nurse Personnel Information System — โรงพยาบาลท่าสองยาง</p>
+    <div class="badge">📐 System Flowchart Documentation</div>
+</div>
+
+<nav class="nav">
+    <a href="#architecture">🏗️ Architecture</a>
+    <a href="#auth">🔐 Authentication</a>
+    <a href="#rbac">🛡️ RBAC</a>
+    <a href="#dataflow">🔄 Data Flow</a>
+    <a href="#navigation">🗺️ Navigation</a>
+    <a href="#erd">📊 ERD</a>
+    <a href="#summary">📋 Summary</a>
+</nav>
+
+<div class="container">
+
+    <!-- 1. Architecture -->
+    <div class="section" id="architecture">
+        <div class="section-header">
+            <div class="section-icon icon-teal">🏗️</div>
+            <div>
+                <h2>1. สถาปัตยกรรมภาพรวมของระบบ</h2>
+                <p>System Architecture Overview — Frontend ↔ API ↔ Database layers</p>
+            </div>
+        </div>
+        <div class="diagram-card">
+            <pre class="mermaid">
+graph TB
+    subgraph CLIENT["🖥️ Frontend — Next.js Client"]
+        Browser["เว็บเบราว์เซอร์"]
+        AuthCtx["AuthContext\n(Session Manager)"]
+        Pages["Pages\n(Dashboard, Personnel,\nLicenses, Trainings)"]
+        DBClient["db-client.ts\n(HTTP Bridge)"]
+        LocalStore["localStorage\n(user_session)"]
+    end
+
+    subgraph SERVER["⚙️ Backend — Next.js API Route"]
+        APIRoute["/api/db\n(POST Handler)"]
+        SessionVerify["verifyActorSession\n(HMAC / MD5 Fallback)"]
+        RBAC["getActorPrivileges\n(Role Check)"]
+        IDOR["checkSecurityAuth\n(IDOR Guard)"]
+        DBServer["db-server.ts\n(Query Dispatcher)"]
+        AuditLog["writeLog\n(Audit Logger)"]
+    end
+
+    subgraph DATABASE["🗄️ MySQL Databases"]
+        HosDB[("hosoffice\n— Central HR DB —\nRead-Only")]
+        AppDB[("nurse_department\n— App DB —\nRead/Write")]
+    end
+
+    Browser --> AuthCtx
+    AuthCtx --> Pages
+    Pages --> DBClient
+    AuthCtx <--> LocalStore
+    DBClient -->|"POST /api/db\n+ x-system-actor\n+ x-system-token"| APIRoute
+    APIRoute --> SessionVerify
+    SessionVerify -->|"Valid"| DBServer
+    SessionVerify -->|"401"| DBClient
+    DBServer --> RBAC
+    DBServer --> IDOR
+    DBServer --> AuditLog
+    DBServer --> HosDB
+    DBServer --> AppDB
+    AuditLog --> AppDB
+            </pre>
+        </div>
+    </div>
+
+    <!-- 2. Authentication -->
+    <div class="section" id="auth">
+        <div class="section-header">
+            <div class="section-icon icon-blue">🔐</div>
+            <div>
+                <h2>2. ขั้นตอนการเข้าสู่ระบบ</h2>
+                <p>Authentication Flow — Login → Token → Session lifecycle</p>
+            </div>
+        </div>
+        <div class="diagram-card">
+            <pre class="mermaid">
+flowchart TD
+    START(["👤 ผู้ใช้เปิดเว็บ"])
+
+    START --> CHECK_SESSION{"มี user_session\nใน localStorage?"}
+
+    CHECK_SESSION -->|"ไม่มี"| SHOW_LOGIN["แสดงหน้า Login"]
+    CHECK_SESSION -->|"มี"| LOAD_SESSION["โหลด Session"]
+
+    LOAD_SESSION --> FETCH_TIMEOUT["ดึง sessionTimeout\nจาก system_settings"]
+    FETCH_TIMEOUT --> CHECK_IDLE{"เวลา idle > timeout?"}
+
+    CHECK_IDLE -->|"หมดอายุ"| CLEAR_SESSION["ล้าง Session\nแสดงหน้า Login"]
+    CHECK_IDLE -->|"ยังใช้ได้"| VERIFY_API["ตรวจสอบ Token\nผ่าน API"]
+
+    VERIFY_API --> TOKEN_VALID{"Token ถูกต้อง?"}
+    TOKEN_VALID -->|"401"| CLEAR_SESSION
+    TOKEN_VALID -->|"Valid"| TOUCH_ACTIVITY["อัพเดท lastActivity"]
+    TOUCH_ACTIVITY --> LOAD_PERSONNEL["ดึงข้อมูลบุคลากร"]
+    LOAD_PERSONNEL --> REDIRECT_DASH["Redirect /dashboard"]
+
+    SHOW_LOGIN --> USER_INPUT["กรอก Username & Password"]
+    USER_INPUT --> API_LOGIN["POST /api/db\nusers.findUnique"]
+    API_LOGIN --> MD5_HASH["Hash MD5 เทียบกับ\nhr_person.HR_PASSWORD"]
+
+    MD5_HASH --> LOGIN_RESULT{"ตรงกัน?"}
+    LOGIN_RESULT -->|"ไม่ตรง"| LOGIN_FAIL["Toast Error"]
+    LOGIN_FAIL --> SHOW_LOGIN
+
+    LOGIN_RESULT -->|"ตรง"| CHECK_DEPT{"เป็นแผนกพยาบาล\nหรือ Admin?"}
+    CHECK_DEPT -->|"ไม่ใช่"| DEPT_FAIL["ปฏิเสธ"]
+    DEPT_FAIL --> SHOW_LOGIN
+
+    CHECK_DEPT -->|"ใช่"| DETERMINE_ROLE["กำหนด Role:\nAdmin / DepHead\nHead / Nurse"]
+    DETERMINE_ROLE --> GEN_TOKEN["สร้าง HMAC Token"]
+    GEN_TOKEN --> SAVE_SESSION["บันทึก localStorage"]
+    SAVE_SESSION --> LOG_SUCCESS["Audit: LOGIN_SUCCESS"]
+    LOG_SUCCESS --> CHECK_PERSONNEL{"มีข้อมูล personnel?"}
+    CHECK_PERSONNEL -->|"ไม่มี"| WARD_PROMPT["WardPromptView\nลงทะเบียนเบื้องต้น"]
+    WARD_PROMPT --> REDIRECT_DASH
+    CHECK_PERSONNEL -->|"มี"| REDIRECT_DASH
+
+    CLEAR_SESSION --> SHOW_LOGIN
+            </pre>
+        </div>
+    </div>
+
+    <!-- 3. RBAC -->
+    <div class="section" id="rbac">
+        <div class="section-header">
+            <div class="section-icon icon-purple">🛡️</div>
+            <div>
+                <h2>3. ระบบสิทธิ์ผู้ใช้งาน</h2>
+                <p>Role-Based Access Control — Admin / DepHead / Head / Nurse</p>
+            </div>
+        </div>
+        <div class="diagram-card">
+            <pre class="mermaid">
+flowchart LR
+    subgraph ROLES["บทบาทผู้ใช้งาน"]
+        ADMIN["🔑 Admin\nSUPER/ADMIN"]
+        DEPHEAD["👑 หัวหน้ากลุ่มงาน\nisDepHead"]
+        HEAD["👤 หัวหน้าตึก\nisHead"]
+        NURSE["🩺 พยาบาล\nnurse"]
+    end
+
+    subgraph SCOPE["ขอบเขตข้อมูล"]
+        ALL18["แผนก 01 + 18"]
+        ALL01["เฉพาะแผนก 01"]
+        SUB["เฉพาะหอผู้ป่วย"]
+        SELF["เฉพาะตนเอง"]
+    end
+
+    subgraph PAGES["หน้าที่เข้าถึงได้"]
+        P1["Dashboard"]
+        P2["จัดการผู้ใช้"]
+        P3["ทะเบียนบุคลากร"]
+        P4["ข้อมูลการจ้างงาน"]
+        P5["ใบประกอบวิชาชีพ"]
+        P6["เตือนหมดอายุ"]
+        P7["บันทึกการอบรม"]
+        P8["โปรไฟล์"]
+        P9["ตั้งค่าระบบ"]
+    end
+
+    ADMIN --> ALL18
+    ADMIN --> P1 & P2 & P3 & P4 & P5 & P6 & P7 & P8 & P9
+
+    DEPHEAD --> ALL01
+    DEPHEAD --> P1 & P3 & P4 & P5 & P6 & P7 & P8
+
+    HEAD --> SUB
+    HEAD --> P1 & P3 & P4 & P5 & P6 & P7 & P8
+
+    NURSE --> SELF
+    NURSE --> P1 & P5 & P7 & P8
+            </pre>
+        </div>
+    </div>
+
+    <!-- 4. Data Flow -->
+    <div class="section" id="dataflow">
+        <div class="section-header">
+            <div class="section-icon icon-amber">🔄</div>
+            <div>
+                <h2>4. การไหลของข้อมูลผ่าน API</h2>
+                <p>Data Flow Sequence Diagram — Request → Verify → Query → Response</p>
+            </div>
+        </div>
+        <div class="diagram-card">
+            <pre class="mermaid">
+sequenceDiagram
+    participant U as Browser
+    participant C as db-client.ts
+    participant A as /api/db
+    participant V as verifyActorSession
+    participant D as db-server.ts
+    participant H as hosoffice DB
+    participant N as nurse_department DB
+
+    U->>C: dbClient.personnel.findMany()
+    C->>C: อ่าน localStorage
+    C->>A: POST /api/db + Headers
+
+    A->>V: verifyActorSession(actor, token)
+
+    alt HMAC Token
+        V->>V: ตรวจ signature
+        V->>H: เช็คสถานะ user
+        V-->>A: true
+    else Legacy MD5
+        V->>H: เทียบ HR_PASSWORD
+        V-->>A: true
+    else Invalid
+        V-->>A: false - 401
+    end
+
+    A->>D: executeDbServer(table, action, params, actor)
+    D->>D: getActorPrivileges - ตรวจ role
+
+    alt Admin
+        D->>H: SELECT dept IN 01,18
+    else DepHead
+        D->>H: SELECT dept = 01
+    else Head
+        D->>H: SELECT dept_sub = subDepId
+    else Nurse
+        D->>H: SELECT id = actorId
+    end
+
+    D->>N: SELECT FROM personnel
+    D->>D: Merge data
+    D-->>A: JSON
+    A-->>C: 200 OK
+    C-->>U: แสดงผล
+            </pre>
+        </div>
+    </div>
+
+    <!-- 5. Navigation -->
+    <div class="section" id="navigation">
+        <div class="section-header">
+            <div class="section-icon icon-rose">🗺️</div>
+            <div>
+                <h2>5. แผนผังหน้าจอและการนำทาง</h2>
+                <p>Page Navigation Map — Routes, Modals, and conditional screens</p>
+            </div>
+        </div>
+        <div class="diagram-card">
+            <pre class="mermaid">
+flowchart TD
+    ROOT["/ Root Page"]
+    ROOT -->|"ไม่มี session"| LOGIN["LoginView\nเข้าสู่ระบบ"]
+    ROOT -->|"มี session"| DASH
+
+    LOGIN -->|"สำเร็จ"| WARD_CHECK{"มี personnel?"}
+    WARD_CHECK -->|"ไม่มี"| WARD["WardPromptView\nลงทะเบียน"]
+    WARD --> DASH
+    WARD_CHECK -->|"มี"| DASH
+
+    subgraph LAYOUT["DashboardLayout — Sidebar Navigation"]
+        DASH["📊 /dashboard"]
+        USERS["👤 /users"]
+        PERSONNEL["🩺 /personnel"]
+        EMP["💼 /employment"]
+        LIC["📜 /licenses"]
+        ALERTS["🚨 /alerts"]
+        TRAIN["📚 /trainings"]
+        PROFILE["✏️ /profile"]
+        SETTINGS["🛠️ /settings"]
+    end
+
+    DASH <--> USERS & PERSONNEL & EMP & LIC & ALERTS & TRAIN & PROFILE & SETTINGS
+
+    subgraph MODALS["Modal Dialogs"]
+        LIC_FORM["LicenseFormModal"]
+        TRAIN_FORM["TrainingFormModal"]
+    end
+
+    LIC --> LIC_FORM
+    TRAIN --> TRAIN_FORM
+
+    LOGOUT["🚪 Logout"]
+    DASH --> LOGOUT
+    LOGOUT --> LOGIN
+
+    MAINT{"Maintenance?"}
+    DASH --> MAINT
+    MAINT -->|"เปิด + ไม่ใช่ Admin"| MAINT_PAGE["🚧 ปิดปรับปรุง"]
+    MAINT_PAGE --> LOGOUT
+            </pre>
+        </div>
+    </div>
+
+    <!-- 6. ERD -->
+    <div class="section" id="erd">
+        <div class="section-header">
+            <div class="section-icon icon-emerald">📊</div>
+            <div>
+                <h2>6. โครงสร้างฐานข้อมูล</h2>
+                <p>Entity Relationship Diagram — hosoffice (Read-Only) + nurse_department (Read/Write)</p>
+            </div>
+        </div>
+        <div class="diagram-card">
+            <pre class="mermaid">
+erDiagram
+    HR_PERSON ||--o{ PERSONNEL : "userId = ID"
+    HR_PERSON ||--o{ LICENSES : "staffId = ID"
+    HR_PERSON ||--o{ TRAININGS : "staffId = ID"
+    HR_PERSON }o--|| HR_DEPARTMENT : "HR_DEPARTMENT_ID"
+    HR_PERSON }o--|| HR_DEPARTMENT_SUB : "HR_DEPARTMENT_SUB_ID"
+    HR_PERSON }o--|| HR_PERSON_TYPE : "HR_PERSON_TYPE_ID"
+    HR_PERSON }o--|| HR_POSITION : "HR_POSITION_ID"
+    LICENSES }o--|| LICENSE_TYPES : "license_type_id"
+    TRAININGS }o--|| TRAINING_TYPES : "training_type_id"
+    TRAININGS }o--o| LICENSE_TYPES : "license_type_id"
+
+    HR_PERSON {
+        int ID PK
+        varchar HR_USERNAME
+        varchar HR_PASSWORD
+        varchar HR_FNAME
+        varchar HR_LNAME
+        varchar HR_DEPARTMENT_ID FK
+        int HR_DEPARTMENT_SUB_ID FK
+        varchar HR_STATUS_ID
+        varchar USER_TYPE
+        blob HR_IMAGE
+    }
+
+    HR_DEPARTMENT {
+        varchar HR_DEPARTMENT_ID PK
+        varchar HR_DEPARTMENT_NAME
+        varchar LEADER_HR_ID
+    }
+
+    HR_DEPARTMENT_SUB {
+        int HR_DEPARTMENT_SUB_ID PK
+        varchar HR_DEPARTMENT_ID FK
+        varchar HR_DEPARTMENT_SUB_NAME
+        varchar LEADER_HR_ID
+    }
+
+    PERSONNEL {
+        int id PK
+        int user_id FK
+        varchar staff_id
+        varchar nickname
+        longtext photo
+        text specialty
+    }
+
+    LICENSES {
+        int id PK
+        varchar staff_id FK
+        varchar license_no
+        int license_type_id FK
+        varchar issue_date
+        varchar expiry_date
+    }
+
+    TRAININGS {
+        int id PK
+        varchar staff_id FK
+        varchar course_name
+        varchar institute
+        decimal cneu
+        int hours
+        int cost
+        int training_type_id FK
+    }
+
+    LICENSE_TYPES {
+        int id PK
+        varchar name
+    }
+
+    TRAINING_TYPES {
+        int id PK
+        varchar name
+    }
+
+    SYSTEM_SETTINGS {
+        int id PK
+        varchar key
+        text value
+    }
+
+    SYSTEM_LOGS {
+        int id PK
+        varchar actor
+        varchar action
+        varchar target
+        text details
+        timestamp created_at
+    }
+            </pre>
+        </div>
+    </div>
+
+    <!-- Summary -->
+    <div class="section" id="summary">
+        <div class="section-header">
+            <div class="section-icon icon-teal">📋</div>
+            <div>
+                <h2>สรุป Flow หลักของระบบ</h2>
+                <p>Main System Flow Summary</p>
+            </div>
+        </div>
+        <div class="diagram-card">
+            <table class="summary-table">
+                <thead>
+                    <tr>
+                        <th style="width:60px">ลำดับ</th>
+                        <th style="width:180px">ขั้นตอน</th>
+                        <th>รายละเอียด</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="step-num">1</td>
+                        <td><strong>เปิดเว็บ</strong></td>
+                        <td>ตรวจ localStorage → มี session ไป Dashboard / ไม่มี แสดง Login</td>
+                    </tr>
+                    <tr>
+                        <td class="step-num">2</td>
+                        <td><strong>Login</strong></td>
+                        <td>Username + Password → MD5 hash เทียบกับ hosoffice DB (hr_person.HR_PASSWORD)</td>
+                    </tr>
+                    <tr>
+                        <td class="step-num">3</td>
+                        <td><strong>กำหนด Role</strong></td>
+                        <td>ตรวจ userType, hr_department.LEADER_HR_ID, hr_department_sub.LEADER_HR_ID → Admin / DepHead / Head / Nurse</td>
+                    </tr>
+                    <tr>
+                        <td class="step-num">4</td>
+                        <td><strong>สร้าง Token</strong></td>
+                        <td>HMAC-SHA256 sign (username:role:timestamp) เก็บลง localStorage</td>
+                    </tr>
+                    <tr>
+                        <td class="step-num">5</td>
+                        <td><strong>API Request</strong></td>
+                        <td>ทุก request ส่ง x-system-actor + x-system-token ใน header → server ตรวจก่อน execute query</td>
+                    </tr>
+                    <tr>
+                        <td class="step-num">6</td>
+                        <td><strong>RBAC Filter</strong></td>
+                        <td>Admin เห็น 01+18 / DepHead เห็นแผนก 01 / Head เห็นเฉพาะหอตึก / Nurse เห็นเฉพาะตัวเอง</td>
+                    </tr>
+                    <tr>
+                        <td class="step-num">7</td>
+                        <td><strong>CRUD + Audit</strong></td>
+                        <td>ทุก create/update/delete บันทึกลง system_logs อัตโนมัติ</td>
+                    </tr>
+                    <tr>
+                        <td class="step-num">8</td>
+                        <td><strong>Session Timeout</strong></td>
+                        <td>ตรวจ idle ทุก 30 วินาที → หมดเวลาตาม system_settings → auto logout</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+<div class="footer">
+    ระบบข้อมูลบุคลากร กลุ่มงานพยาบาล — โรงพยาบาลท่าสองยาง &nbsp;|&nbsp; สร้างเมื่อ กรกฎาคม 2026 &nbsp;|&nbsp; Next.js 16 + Drizzle ORM + MySQL
+</div>
+
+<script>
+    mermaid.initialize({
+        startOnLoad: true,
+        theme: 'dark',
+        themeVariables: {
+            primaryColor: '#0D9488',
+            primaryTextColor: '#E2E8F0',
+            primaryBorderColor: '#334155',
+            lineColor: '#64748B',
+            secondaryColor: '#1E293B',
+            tertiaryColor: '#0F172A',
+            fontSize: '13px',
+            fontFamily: 'IBM Plex Sans Thai, Inter, sans-serif'
+        },
+        flowchart: { curve: 'basis', padding: 16 },
+        sequence: { mirrorActors: false, messageAlign: 'center' }
+    });
+</script>
+
+</body>
+</html>

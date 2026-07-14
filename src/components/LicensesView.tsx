@@ -6,19 +6,36 @@ import { usePagination } from '@/hooks/usePagination';
 import { showToast } from './Toast';
 import SearchableStaffSelect from './SearchableStaffSelect';
 import LicenseFormModal from './LicenseFormModal';
+import { TableSkeleton } from './Skeleton';
 
+/**
+ * LicensesViewProps
+ * Configuration parameters for the LicensesView component page view.
+ */
 interface LicensesViewProps {
+    /** Session account info of logged-in user / สถานะบัญชีล็อกอินปัจจุบัน */
     currentUser: any;
+    /** Connected profile record for checking organizational unit/ward / ประวัติพยาบาลที่เชื่อมเพื่อตรวจสอบตึก */
     currentPersonnel: any;
 }
 
+/**
+ * LicensesView
+ * Dashboard view module to display, search, add, edit, and delete nurse licensure records.
+ * 
+ * หน้าต่างสำหรับตรวจสอบและจัดการใบประกอบสัมโพธิกรรมสภาการพยาบาลของพยาบาลในตึก
+ */
 export default function LicensesView({ currentUser, currentPersonnel }: LicensesViewProps) {
+    // Array backing matching license records / รายการทะเบียนใบประกอบวิชาชีพที่ดึงมาแสดงตามสิทธิ์
     const [licenses, setLicenses] = useState<any[]>([]);
+    // Visible personnel to toggle between under search dropdown / รายชื่อพยาบาลที่คัดกรองตามหอผู้ป่วย
     const [personnel, setPersonnel] = useState<any[]>([]);
+    // Query loading spinner indicator state / สถานะวงกลมหมุนตอนเรียกข้อมูล
     const [loading, setLoading] = useState(false);
 
-    // If admin/head, they can select a staff member to display
+    // Filter focus ID variable for admin select dropdown search / รหัสพนักงานที่เลือกคัดกรอง
     const [selectedStaffId, setSelectedStaffId] = useState('');
+
 
     // URL Query Pagination Hook
     const { currentPage, itemsPerPage, setCurrentPage, setItemsPerPage, resetPage } = usePagination(5);
@@ -196,7 +213,7 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
 
     return (
         <div className="bg-white rounded-3xl p-6 shadow-xs border border-gray-100 relative flex flex-col h-full overflow-hidden">
-            {loading && (
+            {loading && !selectedStaffId && (
                 <div className="absolute inset-0 bg-white/60 backdrop-blur-xs rounded-3xl z-40 flex items-center justify-center">
                     <div className="w-12 h-12 border-4 border-brand border-t-transparent rounded-full animate-spin"></div>
                 </div>
@@ -263,7 +280,13 @@ export default function LicensesView({ currentUser, currentPersonnel }: Licenses
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50">
-                        {!selectedStaffId && isAdminOrHead ? (
+                        {loading && selectedStaffId ? (
+                            <tr>
+                                <td colSpan={6} className="py-6 px-4">
+                                    <TableSkeleton rows={4} cols={6} />
+                                </td>
+                            </tr>
+                        ) : !selectedStaffId && isAdminOrHead ? (
                             <tr>
                                 <td colSpan={6} className="py-10 text-center text-gray-400 font-semibold font-sans">
                                     🔍 กรุณาเลือกบุคลากรเพื่อแสดงข้อมูลใบประกอบวิชาชีพ

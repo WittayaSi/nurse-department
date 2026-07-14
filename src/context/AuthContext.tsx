@@ -3,22 +3,39 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { dbClient } from '@/lib/db-client';
 
+/**
+ * AuthContextType
+ * Defines the core structure, methods and state values exposed by the AuthContext provider.
+ * โครงสร้างข้อมูลและฟังก์ชันที่ส่งออกผ่านระบบบริบทการยืนยันตัวตน (Authentication Context)
+ */
 interface AuthContextType {
+    /** Stored user credentials (id, username, loginTime) / ข้อมูลบัญชีผู้ใช้ปัจจุบันที่ล็อกอินผ่านระบบ */
     currentUser: any | null;
+    /** Connected detailed nurse personnel record / ข้อมูลโปรไฟล์พยาบาลที่ผูกกับบัญชีผู้ใช้เพื่อแสดงตึก/สังกัด */
     currentPersonnel: any | null;
+    /** Loading status when pulling states on boot/refresh / สถานะกำลังดึงหรือรีเฟรชข้อมูลเซสชัน */
     loading: boolean;
+    /** Triggers authentication login event payload / ฟังก์ชันสำหรับล็อกอิน */
     login: (user: any) => Promise<void>;
+    /** Ends current login session and clears client storage / ฟังก์ชันล้างข้อมูลออกจากเซลชันและล็อกเอาต์ */
     logout: () => void;
+    /** Refreshes currentPersonnel profile properties / คิวรีอัปเดตประวัติหน้าตึกเมื่อมีการเปลี่ยนแปลประวัติ */
     refreshPersonnel: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+/**
+ * useAuth
+ * Custom hook to easily access login status and session actions.
+ * ฮุกช่วยเข้าถึงสิทธิ์ล็อกอินและข้อมูลผู้ใช้ปัจจุบันอย่างรวดเร็ว
+ */
 export function useAuth() {
     const ctx = useContext(AuthContext);
     if (!ctx) throw new Error('useAuth must be used within AuthProvider');
     return ctx;
 }
+
 
 const parseTimeoutToMs = (str: string): number => {
     switch (str) {
@@ -137,7 +154,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 }
             }
         } catch (e) {
-            console.error(e);
+            console.error('[AuthInfo] Session verification failed, clearing session:', e);
+            localStorage.removeItem('user_session');
+            localStorage.removeItem(LAST_ACTIVITY_KEY);
+            setCurrentUser(null);
+            setCurrentPersonnel(null);
         } finally {
             setLoading(false);
         }
